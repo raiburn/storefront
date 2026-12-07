@@ -5,9 +5,9 @@ Transform: AWS::Serverless-2016-10-31
 Description: Storefront API (ASP.NET Core on Lambda)
 
 Parameters:
-  ConnectionStringSecretArn:
+  AppSecretArn:
     Type: String
-    Description: Secrets Manager secret holding the SQL Server connection string (key "Store")
+    Description: Secrets Manager secret with keys "Store" (SQL Server connection string) and "JwtSigningKey" (48+ random characters)
   WebOrigin:
     Type: String
     Description: Where the React app is served from, for CORS (e.g. https://d123.cloudfront.net)
@@ -32,7 +32,8 @@ Resources:
           # ASP.NET Core reads "__" as ":" → configuration key Cors:Origins:0
           Cors__Origins__0: !Ref WebOrigin
           # resolved by CloudFormation at deploy time; ConnectionStrings__Store → ConnectionStrings:Store
-          ConnectionStrings__Store: !Sub "{{resolve:secretsmanager:${ConnectionStringSecretArn}:SecretString:Store}}"
+          ConnectionStrings__Store: !Sub "{{resolve:secretsmanager:${AppSecretArn}:SecretString:Store}}"
+          Jwt__SigningKey: !Sub "{{resolve:secretsmanager:${AppSecretArn}:SecretString:JwtSigningKey}}"
       Events:
         Api:
           Type: HttpApi

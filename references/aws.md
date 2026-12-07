@@ -16,12 +16,13 @@ Browser ──► CloudFront + S3 (React build)
 - SQL errors that are usually temporary (dropped connections, failovers) are retried (`EnableRetryOnFailure`).
 - Migrations never run on Lambda start. They run once per deploy from CI: `dotnet ef database update`.
 - Nothing may depend on local disk, background work after the response, or memory kept between requests: a Lambda instance can be frozen or replaced at any time.
-- CORS allows only the React app's origin (`Cors:Origins`).
+- **One origin.** CloudFront serves the React build and forwards `/api/*` to API Gateway, so the browser sees one site. The refresh-token cookie (`SameSite=Strict`, `Path=/api/auth`) needs that, and there's no CORS preflight. `Cors:Origins` is only a fallback for a separately hosted frontend.
 
 ## Steps when we go live
 
 1. RDS for SQL Server (Express edition is the cheapest), in a private subnet. The Lambda needs VPC access to reach it, which the template will gain then (`VpcConfig`).
-2. A Secrets Manager secret `{"Store": "Server=...;Database=Storefront;User Id=...;Password=...;Encrypt=True"}`.
+2. A Secrets Manager secret `{"Store": "Server=...;Database=Storefront;User Id=...;Password=...;Encrypt=True", "JwtSigningKey": "<48+ random characters>"}`.
+   After migrations, CI runs `dotnet Storefront.Api.dll seed-admin` once with `Admin__Email`/`Admin__Password` to create the first admin.
 3. `sam build && sam deploy --guided` from this folder, with the secret's ARN and the web origin.
 4. CI deploys with GitHub OIDC (a role to assume, no stored AWS keys), the same idea as Stylhero's npm publishing.
 

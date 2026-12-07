@@ -5,7 +5,7 @@ import { api, formatRange, type Category, type Paged, type ProductQuery, type Pr
 
 const PAGE_SIZE = 12;
 
-export function CatalogPage({ onOpen }: { onOpen: (slug: string) => void }) {
+export function CatalogPage() {
   const [query, setQuery] = useState<ProductQuery>({ sort: "newest", page: 1 });
   const [searchText, setSearchText] = useState("");
   const [categories, setCategories] = useState<Category[]>([]);
@@ -89,15 +89,7 @@ export function CatalogPage({ onOpen }: { onOpen: (slug: string) => void }) {
               <div key={p.id} role="listitem">
                 <Card
                   title={
-                    <Link
-                      tone="ink"
-                      stretched
-                      href={`?product=${p.slug}`}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        onOpen(p.slug);
-                      }}
-                    >
+                    <Link tone="ink" stretched href={`/products/${p.slug}`}>
                       {p.name}
                     </Link>
                   }
