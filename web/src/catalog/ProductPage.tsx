@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
+import { useParams } from "react-router";
 import { Alert, Badge, Button, RadioGroup, Spinner, Stack, Text } from "@stylhero/ui";
 import { ArrowLeft } from "lucide-react";
 import { api, ApiError, formatPrice, type ProductDetail } from "./api";
 
-export function ProductPage({ slug, onBack }: { slug: string; onBack: () => void }) {
+export function ProductPage() {
+  const slug = useParams().slug!;
   const [product, setProduct] = useState<ProductDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [variantId, setVariantId] = useState<string>("");
@@ -25,7 +27,7 @@ export function ProductPage({ slug, onBack }: { slug: string; onBack: () => void
   }, [slug]);
 
   const back = (
-    <Button variant="ghost" onClick={onBack}>
+    <Button variant="ghost" href="/">
       <ArrowLeft size={16} aria-hidden /> All products
     </Button>
   );

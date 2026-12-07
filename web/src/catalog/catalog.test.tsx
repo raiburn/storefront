@@ -1,27 +1,24 @@
-import { render, screen, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { mockApi, renderApp } from "../test/render";
 import { formatRange, toSearchParams, type Paged, type ProductDetail, type ProductSummary } from "./api";
-import { CatalogPage } from "./CatalogPage";
-import { ProductPage } from "./ProductPage";
 
 const jacket: ProductSummary = { id: 1, name: "Canvas Work Jacket", slug: "canvas-work-jacket", categorySlug: "outerwear", imageUrl: null, minPrice: 129, maxPrice: 129, inStock: true };
 const vest: ProductSummary = { id: 2, name: "Old Vest", slug: "old-vest", categorySlug: "outerwear", imageUrl: null, minPrice: 40, maxPrice: 55, inStock: false };
 const page = (items: ProductSummary[]): Paged<ProductSummary> => ({ items, page: 1, pageSize: 12, totalCount: items.length, totalPages: 1 });
+const outerwear = [{ id: 1, name: "Outerwear", slug: "outerwear", productCount: 2 }];
+const signedOut = { "POST /api/auth/refresh": { status: 401 } };
 
-let calls: string[] = [];
-function mockApi(routes: Record<string, unknown>) {
-  calls = [];
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    calls.push(url);
-    const path = url.split("?")[0];
-    if (!(path in routes)) return new Response("", { status: 404, statusText: "Not Found" });
-    const body = routes[path];
-    return new Response(JSON.stringify(typeof body === "function" ? body(url) : body), { status: 200 });
-  }));
-}
+const shirt: ProductDetail = {
+  id: 3, name: "Flannel Shirt", slug: "flannel-shirt", description: "Brushed flannel.", imageUrl: null,
+  category: { id: 2, name: "Shirts", slug: "shirts", productCount: 0 },
+  variants: [
+    { id: 10, sku: "A", name: "S / Red", price: 49, stock: 0 },
+    { id: 11, sku: "B", name: "M / Red", price: 52, stock: 3 },
+  ],
+};
 
-beforeEach(() => vi.useRealTimers());
 afterEach(() => vi.unstubAllGlobals());
 
 describe("toSearchParams", () => {
@@ -40,10 +37,10 @@ describe("formatRange", () => {
   });
 });
 
-describe("CatalogPage", () => {
+describe("catalog page", () => {
   it("lists products with prices and stock", async () => {
-    mockApi({ "/api/categories": [{ id: 1, name: "Outerwear", slug: "outerwear", productCount: 2 }], "/api/products": page([jacket, vest]) });
-    render(<CatalogPage onOpen={() => {}} />);
+    mockApi({ ...signedOut, "/api/categories": outerwear, "/api/products": page([jacket, vest]) });
+    renderApp("/");
 
     const list = await screen.findByRole("list");
     expect(within(list).getAllByRole("listitem")).toHaveLength(2);
@@ -54,45 +51,35 @@ describe("CatalogPage", () => {
     expect(await screen.findByRole("option", { name: "Outerwear (2)" })).toBeInTheDocument();
   });
 
-  it("filters by category and opens a product", async () => {
-    mockApi({ "/api/categories": [{ id: 1, name: "Outerwear", slug: "outerwear", productCount: 2 }], "/api/products": page([jacket]) });
-    const onOpen = vi.fn();
+  it("filters by category and opens a product page", async () => {
+    const calls = mockApi({ ...signedOut, "/api/categories": outerwear, "/api/products": page([jacket]), "/api/products/canvas-work-jacket": { ...shirt, name: "Canvas Work Jacket" } });
     const user = userEvent.setup();
-    render(<CatalogPage onOpen={onOpen} />);
+    renderApp("/");
 
     await user.selectOptions(screen.getByLabelText("Category"), await screen.findByRole("option", { name: "Outerwear (2)" }));
-    expect(calls.at(-1)).toBe("/api/products?category=outerwear&pageSize=12");
+    expect(calls.filter((c) => c.url.startsWith("/api/products?")).at(-1)?.url).toBe("/api/products?category=outerwear&pageSize=12");
 
     await user.click(await screen.findByRole("link", { name: "Canvas Work Jacket" }));
-    expect(onOpen).toHaveBeenCalledWith("canvas-work-jacket");
+    expect(await screen.findByRole("heading", { level: 1, name: "Canvas Work Jacket" })).toBeInTheDocument();
   });
 
   it("says when nothing matches", async () => {
-    mockApi({ "/api/categories": [], "/api/products": page([]) });
-    render(<CatalogPage onOpen={() => {}} />);
+    mockApi({ ...signedOut, "/api/categories": [], "/api/products": page([]) });
+    renderApp("/");
     expect(await screen.findByText("No products match")).toBeInTheDocument();
   });
 
   it("shows an error when the API is down", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 500, statusText: "Internal Server Error" })));
-    render(<CatalogPage onOpen={() => {}} />);
+    mockApi({ ...signedOut, "/api/categories": [], "/api/products": { status: 500 } });
+    renderApp("/");
     expect(await screen.findByText("Couldn't load products")).toBeInTheDocument();
   });
 });
 
-describe("ProductPage", () => {
-  const shirt: ProductDetail = {
-    id: 3, name: "Flannel Shirt", slug: "flannel-shirt", description: "Brushed flannel.", imageUrl: null,
-    category: { id: 2, name: "Shirts", slug: "shirts", productCount: 0 },
-    variants: [
-      { id: 10, sku: "A", name: "S / Red", price: 49, stock: 0 },
-      { id: 11, sku: "B", name: "M / Red", price: 52, stock: 3 },
-    ],
-  };
-
+describe("product page", () => {
   it("preselects the first variant in stock and shows its price", async () => {
-    mockApi({ "/api/products/flannel-shirt": shirt });
-    render(<ProductPage slug="flannel-shirt" onBack={() => {}} />);
+    mockApi({ ...signedOut, "/api/products/flannel-shirt": shirt });
+    renderApp("/products/flannel-shirt");
 
     expect(await screen.findByRole("heading", { name: "Flannel Shirt" })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /M \/ Red/ })).toBeChecked();
@@ -101,8 +88,8 @@ describe("ProductPage", () => {
   });
 
   it("says when the product doesn't exist", async () => {
-    mockApi({});
-    render(<ProductPage slug="nope" onBack={() => {}} />);
+    mockApi(signedOut);
+    renderApp("/products/nope");
     expect(await screen.findByText("This product isn't available.")).toBeInTheDocument();
   });
 });

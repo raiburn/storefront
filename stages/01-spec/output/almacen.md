@@ -1,6 +1,6 @@
 # Spec: Almacén (warehouses and inventory)
 
-Status: **waiting for Oscar** (open questions below).
+Status: **approved 2026-12-07**, waiting on the accounts feature (decision 3).
 
 ## Goal
 Staff can keep stock in several almacenes, record every entrada, salida, ajuste and traspaso, and see what's low. The storefront shows a variant as available when any active almacén has it. Today stock is one number on the variant, with no history of why it changed.
@@ -53,4 +53,8 @@ Purchase orders, suppliers, lot/serial numbers, costs and valuation (average cos
 Enums stored as strings, value conversions, composite unique indexes, check constraints, a data migration written by hand in a migration, transactions with `CreateExecutionStrategy`, optimistic concurrency with `[Timestamp]`/`rowversion` and `DbUpdateConcurrencyException`, `switch` expressions with pattern matching, custom exceptions mapped to HTTP status codes.
 
 ## Decisions
-_(filled in after Oscar answers)_
+Answered by Oscar on 2026-12-07:
+1. **English** admin screens; the Spanish words stay in the glossary.
+2. **One fulfillment almacén** ships online orders (a flag on `Warehouse`, exactly one can have it).
+3. **Build accounts first.** Movements record the signed-in admin's user id (`CreatedById`), and every almacén endpoint requires the Admin role. So this feature starts after `accounts`.
+4. **Ajuste takes the counted total**; the API computes and stores the difference.

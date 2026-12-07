@@ -1,6 +1,11 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
+using Storefront.Api.Accounts;
 using Storefront.Api.Catalog;
 using Storefront.Api.Data;
 
@@ -16,39 +21,95 @@ builder.Services.AddDbContext<StoreDbContext>(o =>
         sql => sql.EnableRetryOnFailure()));
 builder.Services.AddScoped<CatalogService>();
 
+// Accounts: Identity stores users and roles in SQL Server and does password hashing and lockout.
+// AddIdentityCore (not AddIdentity) because we don't want Identity's cookie sign-in; we issue JWTs.
+builder.Services
+    .AddIdentityCore<AppUser>(o =>
+    {
+        o.User.RequireUniqueEmail = true;
+        // length over complexity rules (NIST SP 800-63B)
+        o.Password.RequiredLength = 8;
+        o.Password.RequireDigit = false;
+        o.Password.RequireLowercase = false;
+        o.Password.RequireUppercase = false;
+        o.Password.RequireNonAlphanumeric = false;
+        o.Lockout.MaxFailedAccessAttempts = 5;
+        o.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
+    })
+    .AddRoles<IdentityRole>()
+    .AddEntityFrameworkStores<StoreDbContext>();
+
+// Options pattern: the "Jwt" section becomes a typed JwtOptions, checked at startup.
+builder.Services.AddOptions<JwtOptions>().BindConfiguration(JwtOptions.Section).ValidateDataAnnotations().ValidateOnStart();
+builder.Services.AddOptions<AdminOptions>().BindConfiguration(AdminOptions.Section);
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<TokenService>();
+builder.Services.AddScoped<AccountService>();
+builder.Services.AddScoped<AdminSeeder>();
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
+// configured from JwtOptions once the app is built, so tests and Lambda can supply the key through configuration
+builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+    .Configure<IOptions<JwtOptions>>((bearer, jwt) =>
+    {
+        bearer.MapInboundClaims = false; // keep the JWT's own claim names: "sub", "role"
+        bearer.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidIssuer = jwt.Value.Issuer,
+            ValidAudience = jwt.Value.Audience,
+            IssuerSigningKey = TokenService.KeyFrom(jwt.Value),
+            NameClaimType = "name",
+            RoleClaimType = "role",
+            ClockSkew = TimeSpan.FromSeconds(30),
+        };
+    });
+builder.Services.AddAuthorization();
+
 builder.Services
     .AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
 builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<AccountExceptionHandler>();
 builder.Services.AddOpenApi();
 
 // When deployed to AWS Lambda behind an API Gateway HTTP API, requests arrive as Lambda events and this
 // turns them into normal ASP.NET Core requests. Anywhere else (dotnet run, tests) it does nothing.
 builder.Services.AddAWSLambdaHosting(LambdaEventSource.HttpApi);
 
-// The React app calls the API from another origin in production (CloudFront → API Gateway).
-// Locally Vite proxies /api, so no CORS is needed there.
+// In production CloudFront serves the app and the API from one origin, so CORS is only a fallback
+// for a separately hosted frontend. Locally Vite proxies /api.
 var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
-builder.Services.AddCors(o => o.AddDefaultPolicy(p => p.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod()));
+builder.Services.AddCors(o => o.AddDefaultPolicy(p => p.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
 
 // --- Pipeline: what runs, in order, for each request ---
 
 var app = builder.Build();
 
+// one-off command: `dotnet Storefront.Api.dll seed-admin` creates the first admin from configuration and exits
+if (args.Contains("seed-admin"))
+{
+    using var scope = app.Services.CreateScope();
+    await scope.ServiceProvider.GetRequiredService<AdminSeeder>().EnsureAdminAsync();
+    return;
+}
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
 
-    // apply migrations and load the sample catalog on startup, local only.
-    // In AWS, migrations run from CI (dotnet ef database update), never on Lambda cold start.
+    // apply migrations and load the sample catalog and admin on startup, local only.
+    // In AWS, migrations and seed-admin run from CI, never on Lambda cold start.
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<StoreDbContext>();
     await db.Database.MigrateAsync();
     await SeedData.EnsureSeededAsync(db);
+    await scope.ServiceProvider.GetRequiredService<AdminSeeder>().EnsureAdminAsync();
 }
 
 app.UseExceptionHandler();
 app.UseCors();
+app.UseAuthentication(); // who are you? (reads the Bearer token)
+app.UseAuthorization();  // may you do this? ([Authorize] attributes)
 app.MapControllers();
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 

@@ -2,17 +2,22 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Storefront.Api.Accounts;
 using Storefront.Api.Data;
 using Testcontainers.MsSql;
 
 namespace Storefront.Api.Tests;
 
 /// <summary>
-/// Starts the API against a real SQL Server in Docker (one container per test class),
-/// applies the migrations and loads the sample catalog.
+/// Starts the API against a real SQL Server in Docker, applies the migrations and loads the
+/// sample catalog and the first admin. One instance is shared by every test class in the "api" collection.
 /// </summary>
 public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
+    public const string AdminEmail = "admin@storefront.test";
+    public const string AdminPassword = "admin-password-for-tests";
+    public const int ReuseGraceSeconds = 2;
+
     private readonly MsSqlContainer _sql = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest").Build();
 
     public async Task InitializeAsync()
@@ -22,13 +27,25 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         var db = scope.ServiceProvider.GetRequiredService<StoreDbContext>();
         await db.Database.MigrateAsync();
         await SeedData.EnsureSeededAsync(db);
+        await scope.ServiceProvider.GetRequiredService<AdminSeeder>().EnsureAdminAsync();
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
         builder.UseSetting("ConnectionStrings:Store", _sql.GetConnectionString());
+        builder.UseSetting("Jwt:SigningKey", "test-signing-key-that-is-at-least-32-characters");
+        builder.UseSetting("Jwt:RefreshReuseGraceSeconds", ReuseGraceSeconds.ToString());
+        builder.UseSetting("Admin:Email", AdminEmail);
+        builder.UseSetting("Admin:Password", AdminPassword);
     }
+
+    /// <summary>A client over https (so Secure cookies are kept) that doesn't store cookies: tests send them by hand.</summary>
+    public HttpClient Client() => CreateClient(new WebApplicationFactoryClientOptions
+    {
+        BaseAddress = new Uri("https://localhost"),
+        HandleCookies = false,
+    });
 
     public new async Task DisposeAsync()
     {
@@ -36,3 +53,6 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await _sql.DisposeAsync();
     }
 }
+
+[CollectionDefinition("api")]
+public class ApiCollection : ICollectionFixture<ApiFactory>;

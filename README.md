@@ -7,16 +7,17 @@ A full stack online store: an **ASP.NET Core** Web API on **SQL Server** with **
 - **Catalog API**: categories, and products with search (name and description), category and price filters, in-stock filter, sorting and paging. Each product has variants (size, color), and price and stock are tracked per variant.
 - **Database**: EF Core migrations, unique slugs and SKUs, and check constraints so price and stock can't go negative.
 - **Tests**: xUnit integration tests run the real API against a real SQL Server started in Docker (Testcontainers), not an in-memory fake.
-- **Storefront (web/)**: React + TypeScript + Vite with the [Stylhero](https://github.com/raiburn/stylhero) design system: catalog with search, filters, sorting and paging, and product pages with a variant picker. Vitest + Testing Library tests.
+- **Accounts**: sign up and sign in with ASP.NET Core Identity on SQL Server; 15-minute JWT access tokens plus 14-day refresh tokens in an HttpOnly cookie, stored hashed and rotated on every use, with replay detection; lockout after 5 failed attempts; Customer and Admin roles; admin user management. The first admin comes from configuration (`seed-admin`).
+- **Storefront (web/)**: React + TypeScript + Vite with the [Stylhero](https://github.com/raiburn/stylhero) design system: catalog with search, filters, sorting and paging, product pages with a variant picker, sign in, create account, and an admin users screen, with React Router. Vitest + Testing Library tests.
 - **AWS Lambda ready**: the same app runs as a Lambda behind API Gateway (`AddAWSLambdaHosting`), with a SAM template in `deploy/aws/`. Not deployed yet; see `references/aws.md`.
 - **CI**: GitHub Actions builds with warnings as errors, runs the API and web tests, and fails if the model changed without a migration.
 
 ## Roadmap
 
+- [x] Accounts: sign up, sign in, JWT + rotating refresh tokens, customer and admin roles
 - [ ] Almacén: warehouses, stock per warehouse, movements and transfers (spec: `stages/01-spec/output/almacen.md`)
 - [ ] Cart (guest and signed in)
 - [ ] Checkout and orders, with stock reserved in a transaction
-- [ ] Accounts with JWT auth, customer and admin roles
 - [ ] Admin: products, variants, stock and orders
 - [ ] Storefront screens for cart, checkout and order history
 - [ ] Deploy to AWS (Lambda + API Gateway, RDS SQL Server, S3 + CloudFront)
@@ -31,7 +32,10 @@ docker compose up -d --wait               # SQL Server on 127.0.0.1:1433
 dotnet user-secrets set "ConnectionStrings:Store" \
   "Server=127.0.0.1,1433;Database=Storefront;User Id=sa;Password=<the same password>;TrustServerCertificate=True" \
   -p src/Storefront.Api
-dotnet run --project src/Storefront.Api   # applies migrations and loads a sample catalog
+dotnet user-secrets set "Jwt:SigningKey" "<48+ random characters>" -p src/Storefront.Api
+dotnet user-secrets set "Admin:Email" "admin@storefront.local" -p src/Storefront.Api
+dotnet user-secrets set "Admin:Password" "<a password>" -p src/Storefront.Api
+dotnet run --project src/Storefront.Api   # applies migrations, loads a sample catalog and creates the admin
 ```
 
 In another terminal, the storefront (it proxies `/api` to the API on port 5080):
@@ -56,6 +60,13 @@ cd web && npm test          # Vitest
 | GET | `/api/categories` | Categories with their number of active products |
 | GET | `/api/products` | `search`, `category`, `minPrice`, `maxPrice`, `inStockOnly`, `sort` (`newest`, `priceAsc`, `priceDesc`, `name`), `page`, `pageSize` (max 100) |
 | GET | `/api/products/{slug}` | One product with its variants, cheapest first; 404 if missing or inactive |
+| POST | `/api/auth/register` | `{ email, password, displayName }` → 201, access token + refresh cookie |
+| POST | `/api/auth/login` | `{ email, password }` → access token + refresh cookie |
+| POST | `/api/auth/refresh` | Rotates the refresh cookie, returns a new access token |
+| POST | `/api/auth/logout` | Revokes the refresh token → 204 |
+| GET | `/api/auth/me` | The signed-in user (Bearer token) |
+| GET | `/api/admin/users` | Admin: `search`, `page`, `pageSize` |
+| PUT / DELETE | `/api/admin/users/{id}/roles/admin` | Admin: grant / remove Admin |
 | GET | `/health` | Health check |
 
 ## How work is organized
@@ -70,6 +81,7 @@ The repo follows **ICM** (Interpretable Context Methodology): each feature moves
 src/Storefront.Api/
   Data/         entities, DbContext, migrations, sample data
   Catalog/      queries and DTOs
+  Accounts/     Identity, JWT and refresh tokens, admin seeding
   Controllers/  HTTP endpoints
 tests/Storefront.Api.Tests/   integration tests against SQL Server
 web/                          React storefront (Stylhero)

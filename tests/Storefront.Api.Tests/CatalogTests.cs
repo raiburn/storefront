@@ -6,7 +6,8 @@ using Storefront.Api.Catalog;
 
 namespace Storefront.Api.Tests;
 
-public class CatalogTests(ApiFactory api) : IClassFixture<ApiFactory>
+[Collection("api")]
+public class CatalogTests(ApiFactory api)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
