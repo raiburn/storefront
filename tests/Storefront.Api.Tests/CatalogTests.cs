@@ -31,8 +31,8 @@ public class CatalogTests(ApiFactory api) : IClassFixture<ApiFactory>
     [Fact]
     public async Task Categories_count_only_active_products()
     {
-        var categories = await _client.GetFromJsonAsync<List<CategoryDto>>("/api/categories", Json);
-        Assert.Equal(["Bags", "Outerwear", "Shirts"], categories!.Select(c => c.Name));
+        var categories = (await _client.GetFromJsonAsync<List<CategoryDto>>("/api/categories", Json))!;
+        Assert.Equal(["Bags", "Outerwear", "Shirts"], categories.Select(c => c.Name));
         // the discontinued vest is hidden
         Assert.Equal(2, categories.Single(c => c.Slug == "outerwear").ProductCount);
     }
