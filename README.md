@@ -7,16 +7,19 @@ A full stack online store: an **ASP.NET Core** Web API on **SQL Server** with **
 - **Catalog API**: categories, and products with search (name and description), category and price filters, in-stock filter, sorting and paging. Each product has variants (size, color), and price and stock are tracked per variant.
 - **Database**: EF Core migrations, unique slugs and SKUs, and check constraints so price and stock can't go negative.
 - **Tests**: xUnit integration tests run the real API against a real SQL Server started in Docker (Testcontainers), not an in-memory fake.
-- **CI**: GitHub Actions builds with warnings as errors, runs the tests, and fails if the model changed without a migration.
+- **Storefront (web/)**: React + TypeScript + Vite with the [Stylhero](https://github.com/raiburn/stylhero) design system: catalog with search, filters, sorting and paging, and product pages with a variant picker. Vitest + Testing Library tests.
+- **AWS Lambda ready**: the same app runs as a Lambda behind API Gateway (`AddAWSLambdaHosting`), with a SAM template in `deploy/aws/`. Not deployed yet; see `references/aws.md`.
+- **CI**: GitHub Actions builds with warnings as errors, runs the API and web tests, and fails if the model changed without a migration.
 
 ## Roadmap
 
+- [ ] Almacén: warehouses, stock per warehouse, movements and transfers (spec: `stages/01-spec/output/almacen.md`)
 - [ ] Cart (guest and signed in)
 - [ ] Checkout and orders, with stock reserved in a transaction
 - [ ] Accounts with JWT auth, customer and admin roles
 - [ ] Admin: products, variants, stock and orders
-- [ ] React + TypeScript storefront: catalog, product page, cart, checkout, order history
-- [ ] Deploy
+- [ ] Storefront screens for cart, checkout and order history
+- [ ] Deploy to AWS (Lambda + API Gateway, RDS SQL Server, S3 + CloudFront)
 
 ## Run it locally
 
@@ -31,12 +34,19 @@ dotnet user-secrets set "ConnectionStrings:Store" \
 dotnet run --project src/Storefront.Api   # applies migrations and loads a sample catalog
 ```
 
-Then try `GET /api/products?search=canvas&sort=priceAsc` or `GET /api/products/flannel-shirt`. The OpenAPI document is at `/openapi/v1.json`.
+In another terminal, the storefront (it proxies `/api` to the API on port 5080):
+
+```sh
+cd web && npm install && npm run dev       # http://localhost:5173
+```
+
+Run the API with `--urls http://localhost:5080` for the proxy to find it. Then try `GET /api/products?search=canvas&sort=priceAsc` or `GET /api/products/flannel-shirt`. The OpenAPI document is at `/openapi/v1.json`.
 
 ## Tests
 
 ```sh
-dotnet test   # starts its own SQL Server container; Docker must be running
+dotnet test                 # starts its own SQL Server container; Docker must be running
+cd web && npm test          # Vitest
 ```
 
 ## API
@@ -48,6 +58,12 @@ dotnet test   # starts its own SQL Server container; Docker must be running
 | GET | `/api/products/{slug}` | One product with its variants, cheapest first; 404 if missing or inactive |
 | GET | `/health` | Health check |
 
+## How work is organized
+
+The repo follows **ICM** (Interpretable Context Methodology): each feature moves through `stages/01-spec → 02-data → 03-api → 04-web → 05-ship`, each with a `CONTEXT.md` contract (inputs, process, outputs, check) and an `output/` note per feature. Specs are approved before building. `CLAUDE.md` routes the work, `_config/` holds conventions and `references/` the domain glossary and AWS plan.
+
+`learn/` has lessons on the C# and .NET used in each feature.
+
 ## Layout
 
 ```
@@ -56,4 +72,8 @@ src/Storefront.Api/
   Catalog/      queries and DTOs
   Controllers/  HTTP endpoints
 tests/Storefront.Api.Tests/   integration tests against SQL Server
+web/                          React storefront (Stylhero)
+deploy/aws/                   SAM template for Lambda
+stages/ _config/ references/  ICM workflow
+learn/                        C# and .NET lessons
 ```
