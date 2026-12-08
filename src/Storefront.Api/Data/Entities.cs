@@ -24,7 +24,7 @@ public class Product
     public List<ProductVariant> Variants { get; set; } = [];
 }
 
-/// <summary>A sellable version of a product (size, color). Price lives here; stock lives per almacén in InventoryLevel.</summary>
+/// <summary>A sellable version of a product (size, color). Price lives here; stock lives per almacÃ©n in InventoryLevel.</summary>
 public class ProductVariant
 {
     public int Id { get; set; }

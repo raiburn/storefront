@@ -16,20 +16,6 @@ public class InventoryDataTests(ApiFactory api)
 {
     private StoreDbContext NewDb() => api.Services.CreateScope().ServiceProvider.GetRequiredService<StoreDbContext>();
 
-    /// <summary>
-    /// Runs the body in a transaction that is rolled back, so nothing it writes stays.
-    /// EnableRetryOnFailure only allows our own transaction inside the execution strategy (see TokenService.RotateAsync).
-    /// </summary>
-    private async Task RolledBack(Func<StoreDbContext, Task> body)
-    {
-        await using var db = NewDb();
-        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
-        {
-            await using var tx = await db.Database.BeginTransactionAsync();
-            await body(db);
-        });
-    }
-
     private static async Task<int> VariantId(StoreDbContext db, string sku) =>
         await db.ProductVariants.Where(v => v.Sku == sku).Select(v => v.Id).SingleAsync();
 
@@ -57,7 +43,7 @@ public class InventoryDataTests(ApiFactory api)
     [Fact]
     public async Task Reserved_can_not_exceed_on_hand()
     {
-        await RolledBack(async db =>
+        await api.RolledBack(async db =>
         {
             var level = await db.InventoryLevels.FirstAsync(i => i.Warehouse.Code == "MAIN");
             level.Reserved = level.OnHand + 1;
@@ -70,7 +56,7 @@ public class InventoryDataTests(ApiFactory api)
     [Fact]
     public async Task On_hand_can_not_go_negative()
     {
-        await RolledBack(async db =>
+        await api.RolledBack(async db =>
         {
             var level = await db.InventoryLevels.FirstAsync(i => i.Warehouse.Code == "MAIN");
             level.OnHand = -1;
@@ -83,7 +69,7 @@ public class InventoryDataTests(ApiFactory api)
     [Fact]
     public async Task Almacen_codes_are_unique()
     {
-        await RolledBack(async db =>
+        await api.RolledBack(async db =>
         {
             db.Warehouses.Add(new Warehouse { Code = "MAIN", Name = "Copy" });
 
@@ -95,7 +81,7 @@ public class InventoryDataTests(ApiFactory api)
     [Fact]
     public async Task Only_one_almacen_can_ship_online_orders()
     {
-        await RolledBack(async db =>
+        await api.RolledBack(async db =>
         {
             db.Warehouses.Add(new Warehouse { Code = "T-SHIP", Name = "Second shipper", IsFulfillment = true });
 

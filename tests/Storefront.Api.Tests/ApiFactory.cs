@@ -47,6 +47,21 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         HandleCookies = false,
     });
 
+    /// <summary>
+    /// Runs the body in a transaction that is rolled back, so nothing it writes stays.
+    /// EnableRetryOnFailure only allows our own transaction inside the execution strategy (see TokenService.RotateAsync).
+    /// </summary>
+    public async Task RolledBack(Func<StoreDbContext, Task> body)
+    {
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<StoreDbContext>();
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync();
+            await body(db);
+        });
+    }
+
     public new async Task DisposeAsync()
     {
         await base.DisposeAsync();
