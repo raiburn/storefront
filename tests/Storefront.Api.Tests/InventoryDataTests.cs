@@ -140,4 +140,28 @@ public class InventoryDataTests(ApiFactory api)
         Assert.Equal(0, jacket!.Variants.Single(v => v.Sku == "JKT-CNV-L-BRN").Stock);
         Assert.Equal(12, jacket.Variants.Single(v => v.Sku == "JKT-CNV-M-BRN").Stock);
     }
+
+    [Fact]
+    public async Task Storefront_stock_counts_only_the_almacen_that_ships() => await api.RolledBack(async db =>
+    {
+        // cart spec, decision 3 (replaces almacén rule 9): units elsewhere can't ship online, so the shop doesn't show them
+        var lJacket = await VariantId(db, "JKT-CNV-L-BRN"); // 0 in MAIN
+        var side = new Warehouse { Code = "T-SIDE", Name = "Active, doesn't ship" };
+        db.Warehouses.Add(side);
+        await db.SaveChangesAsync();
+        db.InventoryLevels.Add(new InventoryLevel { WarehouseId = side.Id, VariantId = lJacket, OnHand = 50 });
+        await db.SaveChangesAsync();
+
+        var catalog = new CatalogService(db);
+        async Task<int> ShopStock() =>
+            (await catalog.GetProductAsync("canvas-work-jacket", default))!.Variants.Single(v => v.Sku == "JKT-CNV-L-BRN").Stock;
+
+        Assert.Equal(0, await ShopStock());
+
+        var main = await db.InventoryLevels.SingleAsync(i => i.VariantId == lJacket && i.Warehouse.IsFulfillment);
+        main.OnHand = 5;
+        main.Reserved = 2;
+        await db.SaveChangesAsync();
+        Assert.Equal(3, await ShopStock()); // available = on hand − reserved
+    });
 }
