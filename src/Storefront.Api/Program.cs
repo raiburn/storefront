@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Storefront.Api.Accounts;
+using Storefront.Api.Carts;
 using Storefront.Api.Catalog;
 using Storefront.Api.Common;
 using Storefront.Api.Inventory;
@@ -23,6 +24,7 @@ builder.Services.AddDbContext<StoreDbContext>(o =>
         sql => sql.EnableRetryOnFailure()));
 builder.Services.AddScoped<CatalogService>();
 builder.Services.AddScoped<InventoryService>();
+builder.Services.AddScoped<CartService>();
 
 // Accounts: Identity stores users and roles in SQL Server and does password hashing and lockout.
 // AddIdentityCore (not AddIdentity) because we don't want Identity's cookie sign-in; we issue JWTs.

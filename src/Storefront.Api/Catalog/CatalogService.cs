@@ -36,7 +36,7 @@ public class CatalogService(StoreDbContext db)
             products = products.Where(p => p.Variants.Any(v => v.Price >= min && v.Price <= max));
         }
         if (q.InStockOnly)
-            products = products.Where(p => p.Variants.Any(v => v.Inventory.Where(i => i.Warehouse.IsActive).Sum(i => i.OnHand - i.Reserved) > 0));
+            products = products.Where(p => p.Variants.Any(v => v.Inventory.Where(i => i.Warehouse.IsFulfillment).Sum(i => i.OnHand - i.Reserved) > 0));
 
         // sort on the entities; EF can't translate ordering by a property of a projected record
         products = q.Sort switch
@@ -55,7 +55,7 @@ public class CatalogService(StoreDbContext db)
             p.ImageUrl,
             p.Variants.Min(v => v.Price),
             p.Variants.Max(v => v.Price),
-            p.Variants.Any(v => v.Inventory.Where(i => i.Warehouse.IsActive).Sum(i => i.OnHand - i.Reserved) > 0)));
+            p.Variants.Any(v => v.Inventory.Where(i => i.Warehouse.IsFulfillment).Sum(i => i.OnHand - i.Reserved) > 0)));
 
         var total = await products.CountAsync(ct);
         var items = await rows.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
@@ -73,9 +73,9 @@ public class CatalogService(StoreDbContext db)
                 new CategoryDto(p.Category.Id, p.Category.Name, p.Category.Slug, 0),
                 p.ImageUrl,
                 p.Variants.OrderBy(v => v.Price).ThenBy(v => v.Id)
-                    // stock shown = available units summed over active almacenes (rule 9)
+                    // stock shown = available units in the almacén that ships online orders (cart spec, decision 3)
                     .Select(v => new VariantDto(v.Id, v.Sku, v.Name, v.Price,
-                        v.Inventory.Where(i => i.Warehouse.IsActive).Sum(i => i.OnHand - i.Reserved)))
+                        v.Inventory.Where(i => i.Warehouse.IsFulfillment).Sum(i => i.OnHand - i.Reserved)))
                     .ToList()))
             .FirstOrDefaultAsync(ct);
 }

@@ -6,3 +6,4 @@ Each lesson explains the C# and .NET used by one feature, pointing at the real f
 2. [Running ASP.NET Core on AWS Lambda](02-aws-lambda.md): the hosting bridge, configuration from environment variables, what Lambda changes in how you write code.
 3. [Accounts: Identity, JWT and the options pattern](03-accounts.md): inheritance and generics, authentication vs authorization, JWTs, refresh-token rotation, options pattern, transactions with retries.
 4. [Almacén](04-almacen.md): enums as text, constraints, rowversion concurrency, data migrations, switch expressions, exception filters, expression trees (parts 1–3).
+5. [Cart](05-cart.md): composite keys, Guid keys, filtered unique indexes, safe interpolated SQL, pattern matching, `with`, record equality, bulk deletes (parts 1–3).

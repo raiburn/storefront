@@ -11,7 +11,7 @@ public record LoginRequest([Required] string Email, [Required] string Password);
 
 public record UserDto(string Id, string Email, string DisplayName, IReadOnlyList<string> Roles);
 
-/// <summary>What sign-in, sign-up and refresh return. The refresh token travels only in the cookie.</summary>
-public record AuthResponse(string AccessToken, DateTime ExpiresAt, UserDto User);
+/// <summary>What sign-in, sign-up and refresh return. CartNotes: anything the guest-cart merge had to cap or drop.</summary>
+public record AuthResponse(string AccessToken, DateTime ExpiresAt, UserDto User, IReadOnlyList<string>? CartNotes = null);
 
 public record AdminUserDto(string Id, string Email, string DisplayName, IReadOnlyList<string> Roles, DateTime CreatedAt, bool LockedOut);

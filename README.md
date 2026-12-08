@@ -4,12 +4,13 @@ A full stack online store: an **ASP.NET Core** Web API on **SQL Server** with **
 
 ## What works today
 
-- **Catalog API**: categories, and products with search (name and description), category and price filters, in-stock filter, sorting and paging. Each product has variants (size, color) with their own price; stock shown to shoppers is the available units across active almacenes.
+- **Catalog API**: categories, and products with search (name and description), category and price filters, in-stock filter, sorting and paging. Each product has variants (size, color) with their own price; stock shown to shoppers is the available units in the almacén that ships online orders.
 - **Database**: EF Core migrations (including a hand-written data migration), unique slugs and SKUs, and check constraints so price and stock can't go negative.
 - **Tests**: xUnit integration tests run the real API against a real SQL Server started in Docker (Testcontainers), not an in-memory fake.
 - **Accounts**: sign up and sign in with ASP.NET Core Identity on SQL Server; 15-minute JWT access tokens plus 14-day refresh tokens in an HttpOnly cookie, stored hashed and rotated on every use, with replay detection; lockout after 5 failed attempts; Customer and Admin roles; admin user management. The first admin comes from configuration (`seed-admin`).
 - **Almacén (inventory)**: several warehouses with one that ships online orders; stock per variant per almacén (on hand, reserved, available, reorder point); receipts, issues, physical-count adjustments and transfers, each written to an insert-only ledger with the admin who did it. Optimistic concurrency (`rowversion`) so two people can't oversell the same units; lost races get a 409, never a wrong number.
-- **Storefront (web/)**: React + TypeScript + Vite with the [Stylhero](https://github.com/raiburn/stylhero) design system: catalog with search, filters, sorting and paging, product pages with a variant picker, sign in, create account, an admin users screen, and an admin inventory screen (stock with low-stock filter, almacenes, movement ledger, a movement drawer and a transfer dialog), with React Router. Vitest + Testing Library tests.
+- **Cart**: guest carts (HttpOnly cookie) and customer carts in SQL Server; signing in merges the guest cart into the account in one transaction, capping lines at 10 and at stock. Every read re-checks today's price and stock and flags lines that are discontinued, sold out or short; the subtotal is decimal math on the server.
+- **Storefront (web/)**: React + TypeScript + Vite with the [Stylhero](https://github.com/raiburn/stylhero) design system: catalog with search, filters, sorting and paging, product pages with a variant picker and add to cart, a cart page, sign in, create account, an admin users screen, and an admin inventory screen (stock with low-stock filter, almacenes, movement ledger, a movement drawer and a transfer dialog), with React Router. Vitest + Testing Library tests.
 - **AWS Lambda ready**: the same app runs as a Lambda behind API Gateway (`AddAWSLambdaHosting`), with a SAM template in `deploy/aws/`. Not deployed yet; see `references/aws.md`.
 - **CI**: GitHub Actions builds with warnings as errors, runs the API and web tests, and fails if the model changed without a migration.
 
@@ -17,7 +18,7 @@ A full stack online store: an **ASP.NET Core** Web API on **SQL Server** with **
 
 - [x] Accounts: sign up, sign in, JWT + rotating refresh tokens, customer and admin roles
 - [x] Almacén: warehouses, stock per warehouse, movements and transfers
-- [ ] Cart (guest and signed in)
+- [x] Cart (guest and signed in)
 - [ ] Checkout and orders, with stock reserved in a transaction
 - [ ] Admin: products, variants, stock and orders
 - [ ] Storefront screens for cart, checkout and order history
@@ -76,6 +77,10 @@ cd web && npm test          # Vitest
 | POST | `/api/inventory/movements` | Admin: `{ warehouse, sku, type: receipt \| issue \| adjustment, quantity \| countedQuantity, reason, reference? }` → 201; 409 if not enough available |
 | POST | `/api/inventory/transfers` | Admin: `{ from, to, sku, quantity, reason }` → 201 with both sides |
 | GET | `/api/inventory/movements` | Admin: the ledger, newest first: `warehouse`, `sku`, `page`, `pageSize` |
+| GET | `/api/cart` | The shopper's cart (guest cookie or token) |
+| POST | `/api/cart/items` | `{ sku, quantity }`: add, or add to the existing line; 409 if over 10 or over stock |
+| PUT | `/api/cart/items/{sku}` | `{ quantity }`; 0 removes |
+| DELETE | `/api/cart/items/{sku}` · `/api/cart` | Remove a line (idempotent) · clear |
 | GET | `/health` | Health check |
 
 ## How work is organized
@@ -92,6 +97,7 @@ src/Storefront.Api/
   Catalog/      queries and DTOs
   Accounts/     Identity, JWT and refresh tokens, admin seeding
   Inventory/    almacenes, stock levels, movements and transfers
+  Carts/        guest and customer carts
   Common/       shared error handling and helpers
   Controllers/  HTTP endpoints
 tests/Storefront.Api.Tests/   integration tests against SQL Server

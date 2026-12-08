@@ -2,7 +2,8 @@
 // so an XSS bug can't read a long-lived login; the refresh token is in an HttpOnly cookie JS can't see.
 
 export type User = { id: string; email: string; displayName: string; roles: string[] };
-export type AuthResponse = { accessToken: string; expiresAt: string; user: User };
+/** cartNotes: what merging the guest cart into the account had to cap or drop (sign-in and sign-up only). */
+export type AuthResponse = { accessToken: string; expiresAt: string; user: User; cartNotes?: string[] | null };
 
 type Listener = (user: User | null) => void;
 

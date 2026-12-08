@@ -54,7 +54,7 @@ public static class SeedData
 
         await db.SaveChangesAsync(ct);
 
-        // stock goes into the MAIN almacén (the migration creates it) with an opening balance, like migrated data
+        // stock goes into the MAIN almacÃ©n (the migration creates it) with an opening balance, like migrated data
         var main = await db.Warehouses.SingleAsync(w => w.Code == "MAIN", ct);
         var variants = await db.ProductVariants.ToListAsync(ct);
         foreach (var v in variants)

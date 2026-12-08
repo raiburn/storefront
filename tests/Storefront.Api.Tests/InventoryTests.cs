@@ -307,26 +307,6 @@ public class InventoryTests(ApiFactory api) : IAsyncLifetime
         Assert.Equal(4, (await Level(a, sku))!.OnHand); // still listed, with its history
     }
 
-    // ---- rule 9: the storefront counts active almacenes ----
-
-    [Fact]
-    public async Task Storefront_stock_is_available_units_across_active_almacenes()
-    {
-        var (a, b, sku) = (await NewWarehouse(), await NewWarehouse(), await NewSku(productActive: false));
-        await MoveOk(a, sku, "receipt", 3);
-        await MoveOk(b, sku, "receipt", 4);
-
-        // the product is hidden from the catalog, so ask the service directly with a query the catalog uses
-        using var scope = api.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<StoreDbContext>();
-        int StoreStock() => db.ProductVariants.Where(v => v.Sku == sku)
-            .Select(v => v.Inventory.Where(i => i.Warehouse.IsActive).Sum(i => i.OnHand - i.Reserved)).Single();
-
-        Assert.Equal(7, StoreStock());
-        await _client.PatchAsJsonAsync($"/api/warehouses/{b}", new { isActive = false });
-        Assert.Equal(3, StoreStock());
-    }
-
     // ---- rule 10: low stock ----
 
     [Fact]
