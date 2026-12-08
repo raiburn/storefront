@@ -10,6 +10,8 @@ using Storefront.Api.Carts;
 using Storefront.Api.Catalog;
 using Storefront.Api.Common;
 using Storefront.Api.Inventory;
+using Storefront.Api.Orders;
+using Storefront.Api.Payments;
 using Storefront.Api.Data;
 
 // Program.cs is the whole startup: "top-level statements" mean no Main method or class to write.
@@ -25,6 +27,11 @@ builder.Services.AddDbContext<StoreDbContext>(o =>
 builder.Services.AddScoped<CatalogService>();
 builder.Services.AddScoped<InventoryService>();
 builder.Services.AddScoped<CartService>();
+builder.Services.AddScoped<OrderService>();
+builder.Services.AddOptions<CheckoutOptions>().BindConfiguration(CheckoutOptions.Section);
+// one interface, one implementation picked here: swapping in Stripe is this line plus a new class.
+// Singleton because the fake keeps its charges in memory.
+builder.Services.AddSingleton<IPaymentGateway, FakePaymentGateway>();
 
 // Accounts: Identity stores users and roles in SQL Server and does password hashing and lockout.
 // AddIdentityCore (not AddIdentity) because we don't want Identity's cookie sign-in; we issue JWTs.

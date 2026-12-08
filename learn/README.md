@@ -7,3 +7,4 @@ Each lesson explains the C# and .NET used by one feature, pointing at the real f
 3. [Accounts: Identity, JWT and the options pattern](03-accounts.md): inheritance and generics, authentication vs authorization, JWTs, refresh-token rotation, options pattern, transactions with retries.
 4. [Almacén](04-almacen.md): enums as text, constraints, rowversion concurrency, data migrations, switch expressions, exception filters, expression trees (parts 1–3).
 5. [Cart](05-cart.md): composite keys, Guid keys, filtered unique indexes, safe interpolated SQL, pattern matching, `with`, record equality, bulk deletes (parts 1–3).
+6. [Checkout and orders](06-checkout.md): sequences, complex types, conditional updates for races, idempotency keys, compensating refunds, interfaces and DI lifetimes, `ConcurrentDictionary`, 201/402 (parts 1–3).

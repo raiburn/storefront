@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Storefront.Api.Data;
 
 /// <summary>
-/// The database session. Inheriting IdentityDbContext adds the AspNetUsers, AspNetRoles, AspNetUserRolesâ€¦
+/// The database session. Inheriting IdentityDbContext adds the AspNetUsers, AspNetRoles, AspNetUserRoles…
 /// tables for accounts next to the store's own tables.
 /// </summary>
 public class StoreDbContext(DbContextOptions<StoreDbContext> options) : IdentityDbContext<AppUser>(options)
@@ -22,6 +22,13 @@ public class StoreDbContext(DbContextOptions<StoreDbContext> options) : Identity
     public DbSet<StockMovement> StockMovements => Set<StockMovement>();
     public DbSet<Cart> Carts => Set<Cart>();
     public DbSet<CartItem> CartItems => Set<CartItem>();
+    public DbSet<Order> Orders => Set<Order>();
+    public DbSet<OrderLine> OrderLines => Set<OrderLine>();
+    public DbSet<OrderEvent> OrderEvents => Set<OrderEvent>();
+
+    /// <summary>Order numbers come from this sequence: unique and never reused, even if an insert rolls back.</summary>
+    public const string OrderNumberSequence = "OrderNumbers";
+    public const int FirstOrderNumber = 100001;
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -130,6 +137,71 @@ public class StoreDbContext(DbContextOptions<StoreDbContext> options) : Identity
             // carts aren't history (orders will be): deleting a variant just drops it from carts
             e.HasOne(i => i.Variant).WithMany().HasForeignKey(i => i.VariantId).OnDelete(DeleteBehavior.Cascade);
             e.ToTable(t => t.HasCheckConstraint("CK_CartItems_Quantity", $"[Quantity] BETWEEN 1 AND {MaxCartQuantity}"));
+        });
+
+        b.HasSequence<int>(OrderNumberSequence).StartsAt(FirstOrderNumber);
+
+        b.Entity<Order>(e =>
+        {
+            // SQL Server fills the number on insert; EF reads it back in the same round trip
+            e.Property(o => o.Number).HasMaxLength(20).HasDefaultValueSql($"CONCAT('SF-', NEXT VALUE FOR {OrderNumberSequence})");
+            e.HasIndex(o => o.Number).IsUnique();
+            e.Property(o => o.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(o => o.Currency).HasMaxLength(3).IsFixedLength();
+            e.Property(o => o.Subtotal).HasPrecision(10, 2);
+            e.Property(o => o.ShippingCost).HasPrecision(10, 2);
+            e.Property(o => o.Total).HasPrecision(10, 2);
+            e.Property(o => o.PaymentId).HasMaxLength(100);
+            e.Property(o => o.RefundId).HasMaxLength(100);
+            e.Property(o => o.IdempotencyKey).HasMaxLength(64);
+            e.Property(o => o.RowVersion).IsRowVersion();
+            // the same key twice from one customer is the same order: the database says so, not just the code
+            e.HasIndex(o => new { o.UserId, o.IdempotencyKey }).IsUnique();
+            e.HasIndex(o => new { o.UserId, o.PlacedAt });
+            e.ComplexProperty(o => o.Address, a =>
+            {
+                a.Property(x => x.FullName).HasMaxLength(100);
+                a.Property(x => x.Line1).HasMaxLength(200);
+                a.Property(x => x.Line2).HasMaxLength(200);
+                a.Property(x => x.City).HasMaxLength(100);
+                a.Property(x => x.State).HasMaxLength(100);
+                a.Property(x => x.PostalCode).HasMaxLength(20);
+                a.Property(x => x.Country).HasMaxLength(100);
+                a.Property(x => x.Phone).HasMaxLength(30);
+            });
+            // orders are history: a customer or almacén with orders can't be deleted
+            e.HasOne(o => o.User).WithMany().HasForeignKey(o => o.UserId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(o => o.Warehouse).WithMany().HasForeignKey(o => o.WarehouseId).OnDelete(DeleteBehavior.Restrict);
+            e.ToTable(t =>
+            {
+                t.HasCheckConstraint("CK_Orders_Amounts", "[Subtotal] >= 0 AND [ShippingCost] >= 0 AND [Total] = [Subtotal] + [ShippingCost]");
+            });
+        });
+
+        b.Entity<OrderLine>(e =>
+        {
+            e.HasKey(l => new { l.OrderId, l.LineNumber });
+            e.Property(l => l.Sku).HasMaxLength(64);
+            e.Property(l => l.ProductName).HasMaxLength(200);
+            e.Property(l => l.VariantName).HasMaxLength(100);
+            e.Property(l => l.UnitPrice).HasPrecision(10, 2);
+            e.Property(l => l.LineTotal).HasPrecision(10, 2);
+            e.HasOne(l => l.Order).WithMany(o => o.Lines).HasForeignKey(l => l.OrderId).OnDelete(DeleteBehavior.Cascade);
+            // deleting a variant keeps the line (with its snapshot) and forgets the link
+            e.HasOne(l => l.Variant).WithMany().HasForeignKey(l => l.VariantId).OnDelete(DeleteBehavior.SetNull);
+            e.ToTable(t =>
+            {
+                t.HasCheckConstraint("CK_OrderLines_Quantity", "[Quantity] >= 1");
+                t.HasCheckConstraint("CK_OrderLines_LineTotal", "[LineTotal] = [UnitPrice] * [Quantity]");
+            });
+        });
+
+        b.Entity<OrderEvent>(e =>
+        {
+            e.Property(ev => ev.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(ev => ev.Note).HasMaxLength(200);
+            e.HasIndex(ev => new { ev.OrderId, ev.At });
+            e.HasOne(ev => ev.Order).WithMany(o => o.Events).HasForeignKey(ev => ev.OrderId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

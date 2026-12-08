@@ -1,0 +1,85 @@
+namespace Storefront.Api.Data;
+
+/// <summary>Where an order is in its life. Stored as text. Shipping comes with the admin orders feature.</summary>
+public enum OrderStatus
+{
+    /// <summary>Placed and paid; its stock is reserved in the almacén that ships it.</summary>
+    Paid,
+    /// <summary>Left the almacén: the reservation became an Issue movement.</summary>
+    Shipped,
+    /// <summary>Cancelled before shipping: reservation released, payment refunded.</summary>
+    Cancelled,
+}
+
+/// <summary>
+/// A placed order. Everything the customer saw (names, prices, address) is copied in, so later changes
+/// to the catalog never rewrite history.
+/// </summary>
+public class Order
+{
+    public int Id { get; set; }
+    /// <summary>"SF-100001": SQL Server fills it from the OrderNumbers sequence on insert.</summary>
+    public string Number { get; set; } = null!;
+    public required string UserId { get; set; }
+    public AppUser User { get; set; } = null!;
+    public OrderStatus Status { get; set; } = OrderStatus.Paid;
+    /// <summary>The almacén whose stock is reserved for this order (the fulfillment almacén when it was placed).</summary>
+    public int WarehouseId { get; set; }
+    public Warehouse Warehouse { get; set; } = null!;
+    public decimal Subtotal { get; set; }
+    public decimal ShippingCost { get; set; }
+    public decimal Total { get; set; }
+    public required string Currency { get; set; }
+    /// <summary>A complex type: its fields are columns of the Orders table (Address_City…), not a table of their own.</summary>
+    public required ShippingAddress Address { get; set; }
+    /// <summary>The payment gateway's reference for the charge.</summary>
+    public string? PaymentId { get; set; }
+    public string? RefundId { get; set; }
+    /// <summary>From the Idempotency-Key header. Unique per customer: the same key can only ever make one order.</summary>
+    public required string IdempotencyKey { get; set; }
+    public DateTime PlacedAt { get; set; } = DateTime.UtcNow;
+    public byte[] RowVersion { get; set; } = [];
+    public List<OrderLine> Lines { get; set; } = [];
+    public List<OrderEvent> Events { get; set; } = [];
+}
+
+/// <summary>A shipping address as typed at checkout.</summary>
+public class ShippingAddress
+{
+    public required string FullName { get; set; }
+    public required string Line1 { get; set; }
+    public string? Line2 { get; set; }
+    public required string City { get; set; }
+    public required string State { get; set; }
+    public required string PostalCode { get; set; }
+    public required string Country { get; set; }
+    public required string Phone { get; set; }
+}
+
+/// <summary>One line of an order: a snapshot of the variant as sold. The key is (OrderId, LineNumber).</summary>
+public class OrderLine
+{
+    public int OrderId { get; set; }
+    public Order Order { get; set; } = null!;
+    public int LineNumber { get; set; }
+    /// <summary>Null once the variant is deleted; the snapshot below keeps the line readable.</summary>
+    public int? VariantId { get; set; }
+    public ProductVariant? Variant { get; set; }
+    public required string Sku { get; set; }
+    public required string ProductName { get; set; }
+    public required string VariantName { get; set; }
+    public decimal UnitPrice { get; set; }
+    public int Quantity { get; set; }
+    public decimal LineTotal { get; set; }
+}
+
+/// <summary>A status change, for the order's timeline. Only ever inserted, like the stock ledger.</summary>
+public class OrderEvent
+{
+    public long Id { get; set; }
+    public int OrderId { get; set; }
+    public Order Order { get; set; } = null!;
+    public OrderStatus Status { get; set; }
+    public DateTime At { get; set; } = DateTime.UtcNow;
+    public string? Note { get; set; }
+}
