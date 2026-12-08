@@ -1,9 +1,8 @@
-using System.Security.Claims;
-using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Storefront.Api.Accounts;
 using Storefront.Api.Catalog;
+using Storefront.Api.Common;
 using Storefront.Api.Data;
 
 namespace Storefront.Api.Controllers;
@@ -21,16 +20,14 @@ public class AdminUsersController(AccountService accounts) : ControllerBase
     [HttpPut("{id}/roles/admin")]
     public async Task<IActionResult> GrantAdmin(string id)
     {
-        await accounts.SetAdminAsync(CurrentUserId, id, admin: true);
+        await accounts.SetAdminAsync(User.Id(), id, admin: true);
         return NoContent();
     }
 
     [HttpDelete("{id}/roles/admin")]
     public async Task<IActionResult> RemoveAdmin(string id)
     {
-        await accounts.SetAdminAsync(CurrentUserId, id, admin: false);
+        await accounts.SetAdminAsync(User.Id(), id, admin: false);
         return NoContent();
     }
-
-    private string CurrentUserId => User.FindFirstValue(JwtRegisteredClaimNames.Sub)!;
 }

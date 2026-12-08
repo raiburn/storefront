@@ -1,6 +1,6 @@
 # Lesson 4 · Almacén: modeling stock you can trust
 
-Part 1 is the database (stage 02-data). Parts for the API and the screens get added as those stages land.
+Part 1 is the database (stage 02-data), part 2 the API (stage 03-api). The screens get added when stage 04 lands.
 
 The big idea: **stock is not a number, it's a history.** The old `ProductVariant.Stock` could say 12, but not why. Now every change is a row in `StockMovements`, and `InventoryLevels.OnHand` is a fast running total of that ledger, like a bank balance and its statement.
 
@@ -109,8 +109,97 @@ await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
 
 `Func<StoreDbContext, Task>` is the type of "an async function taking a db". In TS: `(db: StoreDbContext) => Promise<void>`.
 
-## Exercise
+# Part 2 · The API (stage 03-api)
 
+Files: `src/Storefront.Api/Inventory/InventoryService.cs`, `Inventory/InventoryDtos.cs`, `Controllers/InventoryController.cs`, `Controllers/WarehousesController.cs`, `Common/`.
+
+## 8. Switch expressions and `throw` expressions
+
+`InventoryService.cs:148`
+
+```csharp
+var change = req.Type switch
+{
+    MovementType.Receipt => req.Quantity ?? throw InventoryException.Invalid("quantity", "A receipt needs a quantity."),
+    MovementType.Issue => -(req.Quantity ?? throw ...),
+    MovementType.Adjustment => (req.CountedQuantity ?? throw ...) - level.OnHand,
+    _ => throw InventoryException.Invalid("type", "Use receipt, issue or adjustment..."),
+};
+```
+
+A `switch` *expression* returns a value, like a lookup with logic in it. Each arm is `pattern => value`, and `_` is "anything else". The TS version is a nested ternary or an object map plus a fallback.
+
+`x ?? throw ...` means "x, or if it's null, stop here". In C#, `throw` can be used as an expression, which TS still can't do.
+
+The compiler also warns when a switch over an enum misses a case and has no `_` arm. That's the same exhaustiveness check you get from TS's `never`.
+
+## 9. One `SaveChanges` is one transaction
+
+`InventoryService.cs:164`
+
+A receipt changes two things: the existencia's `OnHand`, and a new `StockMovement` row. They must save together or not at all. You don't need to write a transaction for that: **every `SaveChangesAsync` call runs all its INSERTs and UPDATEs in one transaction.** A transfer is two existencias and two movements, still one `SaveChangesAsync`, still all-or-nothing.
+
+You only open a transaction yourself when the work needs **several** round trips. `UpdateWarehouseAsync` (line 80) is that case: it clears the old shipping almacén with `ExecuteUpdateAsync` (runs immediately, bypassing the change tracker) and *then* saves the new one. So it uses `BeginTransactionAsync` inside `CreateExecutionStrategy().ExecuteAsync(...)`, like Lesson 3.
+
+## 10. Losing a race politely: exception filters and property patterns
+
+`InventoryService.cs:285-292` and `:301`
+
+```csharp
+catch (DbUpdateConcurrencyException) { throw Conflict(StaleStock); }
+catch (DbUpdateException e) when (IsUniqueViolation(e)) { throw Conflict(StaleStock); }
+
+private static bool IsUniqueViolation(DbUpdateException e) => e.InnerException is SqlException { Number: 2601 or 2627 };
+```
+
+- **`catch … when (…)`** is an *exception filter*. The `catch` only runs if the condition is true; otherwise the exception keeps flying untouched, with its original stack trace. TS can't do this: you'd catch everything and re-throw.
+- **`is SqlException { Number: 2601 or 2627 }`** is a *property pattern*: "is it a SqlException whose Number is 2601 or 2627?" in one expression. Like `e instanceof SqlException && (e.number === 2601 || e.number === 2627)`.
+
+The test `Parallel_issues_never_oversell` fires 10 requests at once, each taking 3 of 10 units. The rules from part 1 work together here:
+- Requests that read a stale `RowVersion` get a 409 "stock changed".
+- Requests that read a current one but find too little stock get a 409 "only N available".
+- At most 3 succeed, and the ledger still adds up.
+
+## 11. A projection written once: `Expression<Func<…>>`
+
+`InventoryService.cs:230`
+
+```csharp
+private static readonly Expression<Func<Warehouse, WarehouseDto>> ToWarehouseDto = w => new WarehouseDto(...);
+```
+
+A plain `Func<Warehouse, WarehouseDto>` is compiled code: EF can't look inside it, so it would load whole entities and map them in memory. Wrapping it in `Expression<…>` keeps it as a **data structure describing the code**, which EF translates into SQL columns. That lets one mapping serve `List`, `Create` and `Update` and still run in the database. The closest TS idea is passing a query builder object instead of a callback.
+
+## 12. Tuples
+
+`InventoryService.cs:243`
+
+```csharp
+private async Task<(Warehouse Warehouse, int VariantId)> ResolveAsync(...)
+var (from, variantId) = await ResolveAsync(req.From, req.Sku, ct);
+```
+
+Return two things without declaring a class, then *deconstruct* them, like returning `[a, b]` or `{ a, b }` in TS and destructuring. The tests use tuples to compare several values in one assert: `Assert.Equal((10, 0, 10), (level.OnHand, level.Reserved, level.Available))`.
+
+## 13. Abstract base classes and extension methods
+
+- **`Common/AppExceptionHandler.cs:11`**: `abstract class AppException` can't be created on its own, only derived from. `AccountException` and `InventoryException` derive from it, and the one handler catches the base type: `exception is not AppException e`. That's the same as TS `abstract class`.
+- **`Common/ClaimsExtensions.cs:12`**: `public static string Id(this ClaimsPrincipal user)`. The `this` on the first parameter makes it callable as `User.Id()`, as if `ClaimsPrincipal` had the method all along. TS has no equivalent: you'd write `userId(user)` or patch the prototype.
+  - **Gotcha we hit:** an extension method only exists where its namespace is imported. `AuthController` failed to build with "'ClaimsPrincipal' does not contain a definition for 'Id'" until it got `using Storefront.Api.Common;`. When an extension method "disappears", check the usings first.
+
+## 14. Tests with async setup: `IAsyncLifetime`
+
+`tests/Storefront.Api.Tests/InventoryTests.cs:20`
+
+xUnit creates a new instance of the test class for **every** test, and constructors can't be `async`. `IAsyncLifetime.InitializeAsync()` runs after the constructor and before each test. Here it signs in as admin and stores the token on the client. It's like Vitest's `beforeEach(async () => …)`.
+
+## Exercises
+
+**Part 1.** 
 Write a test in `InventoryDataTests` called `A_movement_can_not_leave_on_hand_negative` that inserts a `StockMovement` with `OnHandAfter = -1` inside `RolledBack`, and asserts the error names `CK_StockMovements_OnHandAfter`.
 
 Hint: a movement needs a real `WarehouseId` and `VariantId`. Look at how `A_stale_update_loses_instead_of_overwriting` finds a variant, and at how `Main_almacen_exists_and_ships_online_orders` finds MAIN.
+
+**Part 2.** Add `GET /api/warehouses/{code}` that returns one `WarehouseDto` or 404. Reuse `ToWarehouseDto` in the service (no new mapping code), add the action to `WarehousesController`, and write two tests in `InventoryTests`: one for MAIN, one for an unknown code.
+
+Hint: `CreateWarehouseAsync` already ends with the query you need; `UpdateWarehouseAsync` shows how to 404 with `?? throw`.

@@ -7,6 +7,8 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Storefront.Api.Accounts;
 using Storefront.Api.Catalog;
+using Storefront.Api.Common;
+using Storefront.Api.Inventory;
 using Storefront.Api.Data;
 
 // Program.cs is the whole startup: "top-level statements" mean no Main method or class to write.
@@ -20,6 +22,7 @@ builder.Services.AddDbContext<StoreDbContext>(o =>
         // Lambda and RDS can drop idle connections; retry transient SQL errors instead of failing the request
         sql => sql.EnableRetryOnFailure()));
 builder.Services.AddScoped<CatalogService>();
+builder.Services.AddScoped<InventoryService>();
 
 // Accounts: Identity stores users and roles in SQL Server and does password hashing and lockout.
 // AddIdentityCore (not AddIdentity) because we don't want Identity's cookie sign-in; we issue JWTs.
@@ -69,7 +72,7 @@ builder.Services
     .AddControllers()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
 builder.Services.AddProblemDetails();
-builder.Services.AddExceptionHandler<AccountExceptionHandler>();
+builder.Services.AddExceptionHandler<AppExceptionHandler>();
 builder.Services.AddOpenApi();
 
 // When deployed to AWS Lambda behind an API Gateway HTTP API, requests arrive as Lambda events and this

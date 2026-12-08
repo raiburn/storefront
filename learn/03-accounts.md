@@ -72,7 +72,7 @@ public record RegisterRequest([Required, EmailAddress] string Email, ...);
 On a positional record, the attributes go on the **constructor parameter**. Our first version wrote `[property: Required]` (targeting the generated property), and ASP.NET Core threw on *every* request: a 500 instead of a 400. The test `Register_rejects_bad_input` caught it, and the log said exactly why.
 
 ## 7. Exceptions as control flow, done right
-`AccountService` throws `AccountException(409, "...")` for rule violations. `AccountExceptionHandler : IExceptionHandler` turns that into a ProblemDetails response in one place, so controllers stay three lines long. Unknown exceptions still fall through to the generic 500 handler.
+`AccountService` throws `AccountException(409, "...")` for rule violations. `AccountExceptionHandler : IExceptionHandler` turns that into a ProblemDetails response in one place, so controllers stay three lines long. Unknown exceptions still fall through to the generic 500 handler. (Since lesson 4 this lives in `Common/AppExceptionHandler.cs` and handles every feature's exceptions.)
 
 ## 8. Transactions with retries
 `EnableRetryOnFailure()` (lesson 2) retries failed SQL. But if a *transaction* fails halfway, retrying only the last statement would be wrong. So rotation runs inside:
