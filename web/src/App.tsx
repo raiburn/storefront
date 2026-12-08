@@ -1,7 +1,7 @@
 import { forwardRef, type AnchorHTMLAttributes } from "react";
 import { BrowserRouter, Link as RouterLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from "react-router";
 import { AppBar, Button, Container, CountBadge, IconButton, LinkProvider, Menu, SkipLink, Spinner, Stack, ToastProvider } from "@stylhero/ui";
-import { ChevronDown, LogOut, Package, Shield, ShoppingCart } from "lucide-react";
+import { ChevronDown, LogOut, Package, Receipt, Shield, ShoppingCart } from "lucide-react";
 import { AuthProvider, useAuth } from "./auth/AuthProvider";
 import { RegisterPage, SignInPage } from "./auth/AuthPages";
 import { UsersPage } from "./admin/UsersPage";
@@ -10,6 +10,8 @@ import { CartPage } from "./cart/CartPage";
 import { CartProvider, useCart } from "./cart/CartProvider";
 import { CatalogPage } from "./catalog/CatalogPage";
 import { ProductPage } from "./catalog/ProductPage";
+import { CheckoutPage } from "./orders/CheckoutPage";
+import { OrderPage, OrdersPage } from "./orders/OrderPages";
 
 /** Lets every Stylhero link (Link, AppBar, Button with href) navigate with React Router instead of reloading the page. */
 const AppLink = forwardRef<HTMLAnchorElement, AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }>(({ href, ...props }, ref) =>
@@ -35,6 +37,7 @@ function AccountActions() {
         </Button>
       }
       items={[
+        { label: "Orders", icon: <Receipt size={16} aria-hidden />, onSelect: () => navigate("/orders") },
         ...(isAdmin
           ? [
               { label: "Admin: inventory", icon: <Package size={16} aria-hidden />, onSelect: () => navigate("/admin/inventory") },
@@ -58,6 +61,15 @@ function CartButton() {
       </IconButton>
     </CountBadge>
   );
+}
+
+/** Routes inside need a signed-in user; signed-out users go to sign in and come back after (a guest cart merges on the way). */
+function RequireSignedIn() {
+  const { user, loading } = useAuth();
+  const location = useLocation();
+  if (loading) return <Spinner label="Checking your session" />;
+  if (!user) return <Navigate to="/signin" replace state={{ from: location.pathname + location.search }} />;
+  return <Outlet />;
 }
 
 /** Routes inside need the Admin role; signed-out users go to sign in and come back after. */
@@ -97,6 +109,11 @@ export function AppRoutes() {
         <Route path="signin" element={<SignInPage />} />
         <Route path="register" element={<RegisterPage />} />
         <Route path="cart" element={<CartPage />} />
+        <Route element={<RequireSignedIn />}>
+          <Route path="checkout" element={<CheckoutPage />} />
+          <Route path="orders" element={<OrdersPage />} />
+          <Route path="orders/:number" element={<OrderPage />} />
+        </Route>
         <Route element={<RequireAdmin />}>
           <Route path="admin/users" element={<UsersPage />} />
           <Route path="admin/inventory" element={<InventoryPage />} />

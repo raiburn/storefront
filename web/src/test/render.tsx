@@ -6,7 +6,7 @@ import { session } from "../auth/session";
 
 type Handler = (req: { url: string; method: string; body: unknown; headers: Headers }) => { status?: number; body?: unknown } | unknown;
 
-export type Call = { method: string; url: string; body: unknown; auth: string | null };
+export type Call = { method: string; url: string; body: unknown; auth: string | null; key: string | null };
 
 /**
  * Replaces fetch with a tiny fake API. Keys are "METHOD /path" (query string ignored) or "/path" for GET.
@@ -21,7 +21,7 @@ export function mockApi(routes: Record<string, Handler | unknown>) {
       const path = url.split("?")[0];
       const headers = new Headers(init.headers);
       const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
-      calls.push({ method, url, body, auth: headers.get("Authorization") });
+      calls.push({ method, url, body, auth: headers.get("Authorization"), key: headers.get("Idempotency-Key") });
 
       const route = routes[`${method} ${path}`] ?? (method === "GET" ? routes[path] : undefined);
       if (route === undefined) return new Response(JSON.stringify({ title: "Not found" }), { status: 404 });

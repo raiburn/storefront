@@ -10,7 +10,8 @@ A full stack online store: an **ASP.NET Core** Web API on **SQL Server** with **
 - **Accounts**: sign up and sign in with ASP.NET Core Identity on SQL Server; 15-minute JWT access tokens plus 14-day refresh tokens in an HttpOnly cookie, stored hashed and rotated on every use, with replay detection; lockout after 5 failed attempts; Customer and Admin roles; admin user management. The first admin comes from configuration (`seed-admin`).
 - **Almacén (inventory)**: several warehouses with one that ships online orders; stock per variant per almacén (on hand, reserved, available, reorder point); receipts, issues, physical-count adjustments and transfers, each written to an insert-only ledger with the admin who did it. Optimistic concurrency (`rowversion`) so two people can't oversell the same units; lost races get a 409, never a wrong number.
 - **Cart**: guest carts (HttpOnly cookie) and customer carts in SQL Server; signing in merges the guest cart into the account in one transaction, capping lines at 10 and at stock. Every read re-checks today's price and stock and flags lines that are discontinued, sold out or short; the subtotal is decimal math on the server.
-- **Storefront (web/)**: React + TypeScript + Vite with the [Stylhero](https://github.com/raiburn/stylhero) design system: catalog with search, filters, sorting and paging, product pages with a variant picker and add to cart, a cart page, sign in, create account, an admin users screen, and an admin inventory screen (stock with low-stock filter, almacenes, movement ledger, a movement drawer and a transfer dialog), with React Router. Vitest + Testing Library tests.
+- **Checkout and orders**: signed-in customers place an order with a shipping address and a card (a fake payment gateway behind an interface, with Stripe's test numbers). One transaction reserves stock in the shipping almacén with conditional updates (two shoppers can't get the last unit), saves the order with a copy of what was bought, charges and empties the cart; any failure undoes it all and refunds. Idempotency keys make retries safe. Order numbers (`SF-100001`) come from a SQL Server sequence. Customers see their order history and can cancel an unshipped order, which releases the stock and refunds. Flat $5 shipping, free from $75.
+- **Storefront (web/)**: React + TypeScript + Vite with the [Stylhero](https://github.com/raiburn/stylhero) design system: catalog with search, filters, sorting and paging, product pages with a variant picker and add to cart, a cart page, checkout, order history and order detail with cancel, sign in, create account, an admin users screen, and an admin inventory screen (stock with low-stock filter, almacenes, movement ledger, a movement drawer and a transfer dialog), with React Router. Vitest + Testing Library tests.
 - **AWS Lambda ready**: the same app runs as a Lambda behind API Gateway (`AddAWSLambdaHosting`), with a SAM template in `deploy/aws/`. Not deployed yet; see `references/aws.md`.
 - **CI**: GitHub Actions builds with warnings as errors, runs the API and web tests, and fails if the model changed without a migration.
 
@@ -19,9 +20,9 @@ A full stack online store: an **ASP.NET Core** Web API on **SQL Server** with **
 - [x] Accounts: sign up, sign in, JWT + rotating refresh tokens, customer and admin roles
 - [x] Almacén: warehouses, stock per warehouse, movements and transfers
 - [x] Cart (guest and signed in)
-- [ ] Checkout and orders, with stock reserved in a transaction
+- [x] Checkout and orders, with stock reserved in a transaction
 - [ ] Admin: products, variants, stock and orders
-- [ ] Storefront screens for cart, checkout and order history
+- [x] Storefront screens for cart, checkout and order history
 - [ ] Deploy to AWS (Lambda + API Gateway, RDS SQL Server, S3 + CloudFront)
 
 ## Run it locally
@@ -81,6 +82,10 @@ cd web && npm test          # Vitest
 | POST | `/api/cart/items` | `{ sku, quantity }`: add, or add to the existing line; 409 if over 10 or over stock |
 | PUT | `/api/cart/items/{sku}` | `{ quantity }`; 0 removes |
 | DELETE | `/api/cart/items/{sku}` · `/api/cart` | Remove a line (idempotent) · clear |
+| GET | `/api/checkout/quote` | Signed in: the cart with subtotal, shipping and total, and whether it can be ordered |
+| POST | `/api/orders` | Signed in, `Idempotency-Key` header: `{ address, payment, expectedTotal }` → 201 (200 for a repeated key); 402 declined, 409 empty cart / problems / total changed / sold out |
+| GET | `/api/orders` · `/api/orders/{number}` | Signed in: your orders, newest first · one order with lines, address and timeline (404 if not yours) |
+| POST | `/api/orders/{number}/cancel` | Signed in: cancel a paid order; releases stock and refunds; 409 otherwise |
 | GET | `/health` | Health check |
 
 ## How work is organized
@@ -98,6 +103,8 @@ src/Storefront.Api/
   Accounts/     Identity, JWT and refresh tokens, admin seeding
   Inventory/    almacenes, stock levels, movements and transfers
   Carts/        guest and customer carts
+  Orders/       checkout, orders, shipping rules
+  Payments/     the payment gateway interface and the fake gateway
   Common/       shared error handling and helpers
   Controllers/  HTTP endpoints
 tests/Storefront.Api.Tests/   integration tests against SQL Server

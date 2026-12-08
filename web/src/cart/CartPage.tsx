@@ -5,9 +5,11 @@ import { HttpError } from "../auth/session";
 import { formatPrice } from "../catalog/api";
 import { cartApi, MAX_PER_LINE, problemText, type CartLine } from "./api";
 import { useCart } from "./CartProvider";
+import { useAuth } from "../auth/AuthProvider";
 
 export function CartPage() {
   const { cart, update } = useCart();
+  const { user } = useAuth();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null); // the SKU being changed
 
@@ -62,10 +64,19 @@ export function CartPage() {
             <Text variant="h3" as="p" aria-label={`Subtotal ${formatPrice(cart.subtotal)}`}>{formatPrice(cart.subtotal)}</Text>
           </Stack>
           <Text tone="muted" variant="small">
-            {cart.itemCount} {cart.itemCount === 1 ? "item" : "items"}. Shipping and taxes are calculated at checkout.
+            {cart.itemCount} {cart.itemCount === 1 ? "item" : "items"}. Shipping is added at checkout. Prices include tax.
           </Text>
-          <Button disabled aria-describedby="checkout-soon">Checkout</Button>
-          <Text tone="muted" variant="small" id="checkout-soon">Checkout is coming next.</Text>
+          {cart.hasProblems ? (
+            <>
+              <Button disabled aria-describedby="checkout-blocked">Checkout</Button>
+              <Text tone="muted" variant="small" id="checkout-blocked">Fix the items above to check out.</Text>
+            </>
+          ) : (
+            <>
+              <Button href="/checkout">Checkout</Button>
+              {!user && <Text tone="muted" variant="small">You'll sign in or create an account before paying. Your cart comes with you.</Text>}
+            </>
+          )}
         </Stack>
       </Card>
     </Stack>
