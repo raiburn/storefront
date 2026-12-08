@@ -270,6 +270,52 @@ namespace Storefront.Api.Data.Migrations
                     b.ToTable("Categories");
                 });
 
+            modelBuilder.Entity("Storefront.Api.Data.InventoryLevel", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("OnHand")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("ReorderPoint")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Reserved")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<int>("VariantId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("WarehouseId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("VariantId");
+
+                    b.HasIndex("WarehouseId", "VariantId")
+                        .IsUnique();
+
+                    b.ToTable("InventoryLevels", t =>
+                        {
+                            t.HasCheckConstraint("CK_InventoryLevels_OnHand", "[OnHand] >= 0");
+
+                            t.HasCheckConstraint("CK_InventoryLevels_ReorderPoint", "[ReorderPoint] IS NULL OR [ReorderPoint] >= 0");
+
+                            t.HasCheckConstraint("CK_InventoryLevels_Reserved", "[Reserved] >= 0 AND [Reserved] <= [OnHand]");
+                        });
+                });
+
             modelBuilder.Entity("Storefront.Api.Data.Product", b =>
                 {
                     b.Property<int>("Id")
@@ -341,9 +387,6 @@ namespace Storefront.Api.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
 
-                    b.Property<int>("Stock")
-                        .HasColumnType("int");
-
                     b.HasKey("Id");
 
                     b.HasIndex("ProductId");
@@ -354,8 +397,6 @@ namespace Storefront.Api.Data.Migrations
                     b.ToTable("ProductVariants", t =>
                         {
                             t.HasCheckConstraint("CK_ProductVariants_Price", "[Price] >= 0");
-
-                            t.HasCheckConstraint("CK_ProductVariants_Stock", "[Stock] >= 0");
                         });
                 });
 
@@ -397,6 +438,101 @@ namespace Storefront.Api.Data.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("RefreshTokens");
+                });
+
+            modelBuilder.Entity("Storefront.Api.Data.StockMovement", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CreatedById")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<int>("OnHandAfter")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid?>("TransferId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("VariantId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("WarehouseId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedById");
+
+                    b.HasIndex("TransferId");
+
+                    b.HasIndex("VariantId", "CreatedAt");
+
+                    b.HasIndex("WarehouseId", "CreatedAt");
+
+                    b.ToTable("StockMovements", t =>
+                        {
+                            t.HasCheckConstraint("CK_StockMovements_OnHandAfter", "[OnHandAfter] >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Storefront.Api.Data.Warehouse", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsFulfillment")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("IsFulfillment")
+                        .IsUnique()
+                        .HasFilter("[IsFulfillment] = 1");
+
+                    b.ToTable("Warehouses");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
@@ -450,6 +586,25 @@ namespace Storefront.Api.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Storefront.Api.Data.InventoryLevel", b =>
+                {
+                    b.HasOne("Storefront.Api.Data.ProductVariant", "Variant")
+                        .WithMany("Inventory")
+                        .HasForeignKey("VariantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Storefront.Api.Data.Warehouse", "Warehouse")
+                        .WithMany("Levels")
+                        .HasForeignKey("WarehouseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Variant");
+
+                    b.Navigation("Warehouse");
+                });
+
             modelBuilder.Entity("Storefront.Api.Data.Product", b =>
                 {
                     b.HasOne("Storefront.Api.Data.Category", "Category")
@@ -483,6 +638,32 @@ namespace Storefront.Api.Data.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("Storefront.Api.Data.StockMovement", b =>
+                {
+                    b.HasOne("Storefront.Api.Data.AppUser", "CreatedBy")
+                        .WithMany()
+                        .HasForeignKey("CreatedById")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Storefront.Api.Data.ProductVariant", "Variant")
+                        .WithMany()
+                        .HasForeignKey("VariantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Storefront.Api.Data.Warehouse", "Warehouse")
+                        .WithMany()
+                        .HasForeignKey("WarehouseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("CreatedBy");
+
+                    b.Navigation("Variant");
+
+                    b.Navigation("Warehouse");
+                });
+
             modelBuilder.Entity("Storefront.Api.Data.AppUser", b =>
                 {
                     b.Navigation("RefreshTokens");
@@ -496,6 +677,16 @@ namespace Storefront.Api.Data.Migrations
             modelBuilder.Entity("Storefront.Api.Data.Product", b =>
                 {
                     b.Navigation("Variants");
+                });
+
+            modelBuilder.Entity("Storefront.Api.Data.ProductVariant", b =>
+                {
+                    b.Navigation("Inventory");
+                });
+
+            modelBuilder.Entity("Storefront.Api.Data.Warehouse", b =>
+                {
+                    b.Navigation("Levels");
                 });
 #pragma warning restore 612, 618
         }

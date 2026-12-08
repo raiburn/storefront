@@ -1,5 +1,4 @@
-using System.Security.Claims;
-using Microsoft.IdentityModel.JsonWebTokens;
+using Storefront.Api.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
@@ -54,7 +53,7 @@ public class AuthController(AccountService accounts, IOptions<JwtOptions> jwt) :
     [Authorize]
     [HttpGet("me")]
     public async Task<ActionResult<UserDto>> Me() =>
-        await accounts.GetUserAsync(User.FindFirstValue(JwtRegisteredClaimNames.Sub)!) is { } user ? user : Unauthorized();
+        await accounts.GetUserAsync(User.Id()) is { } user ? user : Unauthorized();
 
     // HttpOnly: JavaScript can't read it. Secure: HTTPS only (browsers allow http://localhost).
     // SameSite=Strict: never sent from other sites. Path: only sent to the auth endpoints.

@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Identity;
+using Storefront.Api.Common;
 using Microsoft.EntityFrameworkCore;
 using Storefront.Api.Catalog;
 using Storefront.Api.Data;
@@ -6,11 +7,8 @@ using Storefront.Api.Data;
 namespace Storefront.Api.Accounts;
 
 /// <summary>Thrown for a rule violation the controller turns into a status code.</summary>
-public class AccountException(int status, string message, IDictionary<string, string[]>? errors = null) : Exception(message)
-{
-    public int Status { get; } = status;
-    public IDictionary<string, string[]>? Errors { get; } = errors;
-}
+public class AccountException(int status, string message, IDictionary<string, string[]>? errors = null)
+    : AppException(status, message, errors);
 
 /// <summary>Sign-up, sign-in and user administration. UserManager (from Identity) does the hashing and lockout.</summary>
 public class AccountService(UserManager<AppUser> users, TokenService tokens, StoreDbContext db)
