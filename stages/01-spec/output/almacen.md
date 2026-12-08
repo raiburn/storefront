@@ -14,7 +14,7 @@ Staff can keep stock in several almacenes, record every entrada, salida, ajuste 
 6. **Traspaso** moves units from one almacén to another as two movements in one transaction: both happen or neither does. It fails with 409 if the source lacks available units, and 400 if source and destination are the same.
 7. Two requests changing the same stock at the same moment can't both succeed on stale numbers (optimistic concurrency with `rowversion`; the loser gets 409 and can retry).
 8. Inactive almacenes keep their history but can't receive movements, and their stock doesn't count for the storefront.
-9. The storefront's "in stock" and the per-variant stock number become the sum of *available* across active almacenes. The catalog API keeps its current response shape.
+9. The storefront's "in stock" and the per-variant stock number become the sum of *available* across active almacenes. The catalog API keeps its current response shape. *(Changed by the cart spec, decision 3, on 2026-12-08: the storefront counts the fulfillment almacén only.)*
 10. Each existencia can have a reorder point; the inventory list can filter to items at or below it ("low stock").
 
 ## Data
