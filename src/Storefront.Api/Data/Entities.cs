@@ -24,7 +24,7 @@ public class Product
     public List<ProductVariant> Variants { get; set; } = [];
 }
 
-/// <summary>A sellable version of a product (size, color). Price and stock live here, not on the product.</summary>
+/// <summary>A sellable version of a product (size, color). Price lives here; stock lives per almacén in InventoryLevel.</summary>
 public class ProductVariant
 {
     public int Id { get; set; }
@@ -35,5 +35,5 @@ public class ProductVariant
     /// <summary>Shown to the customer, e.g. "M / Brown".</summary>
     public required string Name { get; set; }
     public decimal Price { get; set; }
-    public int Stock { get; set; }
+    public List<InventoryLevel> Inventory { get; set; } = [];
 }
