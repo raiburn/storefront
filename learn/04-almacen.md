@@ -1,6 +1,6 @@
 # Lesson 4 · Almacén: modeling stock you can trust
 
-Part 1 is the database (stage 02-data), part 2 the API (stage 03-api). The screens get added when stage 04 lands.
+Part 1 is the database (stage 02-data), part 2 the API (stage 03-api), part 3 the screens (stage 04-web).
 
 The big idea: **stock is not a number, it's a history.** The old `ProductVariant.Stock` could say 12, but not why. Now every change is a row in `StockMovements`, and `InventoryLevels.OnHand` is a fast running total of that ledger, like a bank balance and its statement.
 
@@ -192,6 +192,20 @@ Return two things without declaring a class, then *deconstruct* them, like retur
 `tests/Storefront.Api.Tests/InventoryTests.cs:20`
 
 xUnit creates a new instance of the test class for **every** test, and constructors can't be `async`. `IAsyncLifetime.InitializeAsync()` runs after the constructor and before each test. Here it signs in as admin and stores the token on the client. It's like Vitest's `beforeEach(async () => …)`.
+
+# Part 3 · The screens (stage 04-web)
+
+This part is React, which you know, so it's short. Here's what connects it to the C# side.
+
+## 15. Types that mirror the C# records
+
+`web/src/inventory/api.ts` declares `Movement`, `InventoryRow`… field by field from `InventoryDtos.cs`. ASP.NET Core turns `OnHandAfter` into `onHandAfter`, and the `JsonStringEnumConverter(JsonNamingPolicy.CamelCase)` in `Program.cs` turns `MovementType.TransferOut` into `"transferOut"`. That's why the TS type is a union of strings, not numbers. `string?` in C# becomes `string | null` in TS, because the server sends `null`, not a missing field.
+
+`Extract<MovementType, "receipt" | "issue" | "adjustment">` keeps just the three a person can record. That's the TS side of the `_ => throw` arm in the C# switch expression.
+
+## 16. Showing the server's reason
+
+`problemMessage()` in `api.ts` reads the ProblemDetails body that `AppExceptionHandler` writes: the first entry of `errors` for a 400, otherwise `title`. So the message the service wrote in C# (`$"Only {level.Available} of {req.Sku} available in {warehouse.Code}."`) is what the admin reads. The business rule lives in one place, and the UI doesn't duplicate it.
 
 ## Exercises
 

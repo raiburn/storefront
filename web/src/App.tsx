@@ -1,10 +1,11 @@
 import { forwardRef, type AnchorHTMLAttributes } from "react";
 import { BrowserRouter, Link as RouterLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from "react-router";
-import { AppBar, Button, Container, LinkProvider, Menu, SkipLink, Spinner } from "@stylhero/ui";
-import { ChevronDown, LogOut, Shield } from "lucide-react";
+import { AppBar, Button, Container, LinkProvider, Menu, SkipLink, Spinner, ToastProvider } from "@stylhero/ui";
+import { ChevronDown, LogOut, Package, Shield } from "lucide-react";
 import { AuthProvider, useAuth } from "./auth/AuthProvider";
 import { RegisterPage, SignInPage } from "./auth/AuthPages";
 import { UsersPage } from "./admin/UsersPage";
+import { InventoryPage } from "./inventory/InventoryPage";
 import { CatalogPage } from "./catalog/CatalogPage";
 import { ProductPage } from "./catalog/ProductPage";
 
@@ -32,7 +33,12 @@ function AccountActions() {
         </Button>
       }
       items={[
-        ...(isAdmin ? [{ label: "Admin: users", icon: <Shield size={16} aria-hidden />, onSelect: () => navigate("/admin/users") }] : []),
+        ...(isAdmin
+          ? [
+              { label: "Admin: inventory", icon: <Package size={16} aria-hidden />, onSelect: () => navigate("/admin/inventory") },
+              { label: "Admin: users", icon: <Shield size={16} aria-hidden />, onSelect: () => navigate("/admin/users") },
+            ]
+          : []),
         { label: "Sign out", icon: <LogOut size={16} aria-hidden />, onSelect: () => void logout().then(() => navigate("/")) },
       ]}
     />
@@ -72,6 +78,7 @@ export function AppRoutes() {
         <Route path="register" element={<RegisterPage />} />
         <Route element={<RequireAdmin />}>
           <Route path="admin/users" element={<UsersPage />} />
+          <Route path="admin/inventory" element={<InventoryPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
@@ -82,7 +89,9 @@ export function AppRoutes() {
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <LinkProvider component={AppLink}>
-      <AuthProvider>{children}</AuthProvider>
+      <ToastProvider>
+        <AuthProvider>{children}</AuthProvider>
+      </ToastProvider>
     </LinkProvider>
   );
 }

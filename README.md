@@ -4,18 +4,19 @@ A full stack online store: an **ASP.NET Core** Web API on **SQL Server** with **
 
 ## What works today
 
-- **Catalog API**: categories, and products with search (name and description), category and price filters, in-stock filter, sorting and paging. Each product has variants (size, color), and price and stock are tracked per variant.
-- **Database**: EF Core migrations, unique slugs and SKUs, and check constraints so price and stock can't go negative.
+- **Catalog API**: categories, and products with search (name and description), category and price filters, in-stock filter, sorting and paging. Each product has variants (size, color) with their own price; stock shown to shoppers is the available units across active almacenes.
+- **Database**: EF Core migrations (including a hand-written data migration), unique slugs and SKUs, and check constraints so price and stock can't go negative.
 - **Tests**: xUnit integration tests run the real API against a real SQL Server started in Docker (Testcontainers), not an in-memory fake.
 - **Accounts**: sign up and sign in with ASP.NET Core Identity on SQL Server; 15-minute JWT access tokens plus 14-day refresh tokens in an HttpOnly cookie, stored hashed and rotated on every use, with replay detection; lockout after 5 failed attempts; Customer and Admin roles; admin user management. The first admin comes from configuration (`seed-admin`).
-- **Storefront (web/)**: React + TypeScript + Vite with the [Stylhero](https://github.com/raiburn/stylhero) design system: catalog with search, filters, sorting and paging, product pages with a variant picker, sign in, create account, and an admin users screen, with React Router. Vitest + Testing Library tests.
+- **Almacén (inventory)**: several warehouses with one that ships online orders; stock per variant per almacén (on hand, reserved, available, reorder point); receipts, issues, physical-count adjustments and transfers, each written to an insert-only ledger with the admin who did it. Optimistic concurrency (`rowversion`) so two people can't oversell the same units; lost races get a 409, never a wrong number.
+- **Storefront (web/)**: React + TypeScript + Vite with the [Stylhero](https://github.com/raiburn/stylhero) design system: catalog with search, filters, sorting and paging, product pages with a variant picker, sign in, create account, an admin users screen, and an admin inventory screen (stock with low-stock filter, almacenes, movement ledger, a movement drawer and a transfer dialog), with React Router. Vitest + Testing Library tests.
 - **AWS Lambda ready**: the same app runs as a Lambda behind API Gateway (`AddAWSLambdaHosting`), with a SAM template in `deploy/aws/`. Not deployed yet; see `references/aws.md`.
 - **CI**: GitHub Actions builds with warnings as errors, runs the API and web tests, and fails if the model changed without a migration.
 
 ## Roadmap
 
 - [x] Accounts: sign up, sign in, JWT + rotating refresh tokens, customer and admin roles
-- [ ] Almacén: warehouses, stock per warehouse, movements and transfers (spec: `stages/01-spec/output/almacen.md`)
+- [x] Almacén: warehouses, stock per warehouse, movements and transfers
 - [ ] Cart (guest and signed in)
 - [ ] Checkout and orders, with stock reserved in a transaction
 - [ ] Admin: products, variants, stock and orders
@@ -67,6 +68,14 @@ cd web && npm test          # Vitest
 | GET | `/api/auth/me` | The signed-in user (Bearer token) |
 | GET | `/api/admin/users` | Admin: `search`, `page`, `pageSize` |
 | PUT / DELETE | `/api/admin/users/{id}/roles/admin` | Admin: grant / remove Admin |
+| GET | `/api/warehouses` | Admin: almacenes with units on hand |
+| POST | `/api/warehouses` | Admin: `{ code, name }` → 201; 409 if the code is taken |
+| PATCH | `/api/warehouses/{code}` | Admin: `{ name?, isActive?, isFulfillment? }`; the shipping flag moves, never switches off |
+| GET | `/api/inventory` | Admin: `warehouse`, `search`, `lowStock`, `page`, `pageSize` (max 200) |
+| PUT | `/api/inventory/reorder-point` | Admin: `{ warehouse, sku, reorderPoint }` → 204 |
+| POST | `/api/inventory/movements` | Admin: `{ warehouse, sku, type: receipt \| issue \| adjustment, quantity \| countedQuantity, reason, reference? }` → 201; 409 if not enough available |
+| POST | `/api/inventory/transfers` | Admin: `{ from, to, sku, quantity, reason }` → 201 with both sides |
+| GET | `/api/inventory/movements` | Admin: the ledger, newest first: `warehouse`, `sku`, `page`, `pageSize` |
 | GET | `/health` | Health check |
 
 ## How work is organized
@@ -82,6 +91,8 @@ src/Storefront.Api/
   Data/         entities, DbContext, migrations, sample data
   Catalog/      queries and DTOs
   Accounts/     Identity, JWT and refresh tokens, admin seeding
+  Inventory/    almacenes, stock levels, movements and transfers
+  Common/       shared error handling and helpers
   Controllers/  HTTP endpoints
 tests/Storefront.Api.Tests/   integration tests against SQL Server
 web/                          React storefront (Stylhero)
