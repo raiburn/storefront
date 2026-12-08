@@ -10,12 +10,11 @@ Part 1 is the database (stage 02-data). The API and the screens get added as tho
 e.HasKey(i => new { i.CartId, i.VariantId });
 ```
 
-Most tables have one `Id` column. A cart line doesn't need one: what makes a line unique is "this variant in this cart". Making that pair the primary key means SQL Server itself refuses a second line for the same variant. That's spec rule 2, enforced by the database. The service will still *add to the existing line*, but a bug can't create a duplicate. The closest TS idea is a `Map` keyed by `\`.
+Most tables have one `Id` column. A cart line doesn't need one: what makes a line unique is "this variant in this cart". Making that pair the primary key means SQL Server itself refuses a second line for the same variant. That's spec rule 2, enforced by the database. The service will still *add to the existing line*, but a bug can't create a duplicate. The closest TS idea is a `Map` keyed by `` `${cartId}:${variantId}` ``.
 
 ## 2. Keys the app makes: `ValueGeneratedNever`
 
-`StoreDbContext.cs:116
-117`
+`StoreDbContext.cs:117`
 
 `Cart.Id` is a `Guid` set in C# (`= Guid.NewGuid()`), because the same value goes in the guest's cookie before or as the row is saved. `ValueGeneratedNever()` tells EF not to expect SQL Server to generate it. Compare `InventoryLevel.Id`, an `int` identity the database numbers.
 
@@ -49,7 +48,7 @@ t.HasCheckConstraint("CK_CartItems_Quantity", $"[Quantity] BETWEEN 1 AND {MaxCar
 await db.Database.ExecuteSqlAsync($"INSERT INTO CartItems (...) VALUES ({cart.Id}, {variant}, 1, 64, SYSUTCDATETIME())");
 ```
 
-This looks like string interpolation building SQL, which is normally how SQL injection happens. But `ExecuteSqlAsync` takes a `FormattableString`, not a `string`. EF sees the holes separately and sends each `{…}` as a **parameter** (`@p0`, `@p1`). It's the same idea as a tagged template literal in JS (`sql\`). The test uses raw SQL on purpose, to get past EF's change tracker and hit the database's primary key directly.
+This looks like string interpolation building SQL, which is normally how SQL injection happens. But `ExecuteSqlAsync` takes a `FormattableString`, not a `string`. EF sees the holes separately and sends each `{…}` as a **parameter** (`@p0`, `@p1`). It's the same idea as a tagged template literal in JS (`` sql`… ${id}` ``). The test uses raw SQL on purpose, to get past EF's change tracker and hit the database's primary key directly.
 
 ## Exercise
 
