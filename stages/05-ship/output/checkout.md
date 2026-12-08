@@ -1,6 +1,6 @@
 # Ship: checkout and orders
 
-PR: see below (filled when opened).
+PR: https://github.com/raiburn/storefront/pull/5
 
 ## Lambda check
 - Nothing is kept in memory between requests **except the fake payment gateway's charge list**. That only matters for refunds: a refund on a different Lambda instance from the charge would fail. On Lambda the fake should be replaced by a real provider (Stripe) before taking real orders. The interface makes that one class plus one line in `Program.cs`.
