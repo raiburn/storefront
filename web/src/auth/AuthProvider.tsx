@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useToast } from "@stylhero/ui";
 import { apiFetch, refreshSession, session, type AuthResponse, type User } from "./session";
 
 type AuthState = {
@@ -16,6 +17,13 @@ const AuthContext = createContext<AuthState | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const user = useSyncExternalStore(session.subscribe, () => session.user);
   const [loading, setLoading] = useState(true);
+  const toast = useToast();
+
+  // signing in moves the guest cart into the account; say if a line had to be capped or dropped
+  const signedIn = (auth: AuthResponse) => {
+    session.set(auth);
+    for (const note of auth.cartNotes ?? []) toast({ message: note, tone: "info", duration: 0 });
+  };
 
   // on page load the access token is gone (memory only); the refresh cookie gets a new one if the user was signed in
   useEffect(() => {
@@ -31,10 +39,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     loading,
     isAdmin: !!user?.roles.includes("Admin"),
     login: async (email, password) => {
-      session.set(await apiFetch<AuthResponse>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }));
+      signedIn(await apiFetch<AuthResponse>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }));
     },
     register: async (email, password, displayName) => {
-      session.set(await apiFetch<AuthResponse>("/api/auth/register", { method: "POST", body: JSON.stringify({ email, password, displayName }) }));
+      signedIn(await apiFetch<AuthResponse>("/api/auth/register", { method: "POST", body: JSON.stringify({ email, password, displayName }) }));
     },
     logout: async () => {
       await apiFetch("/api/auth/logout", { method: "POST" }).catch(() => {});

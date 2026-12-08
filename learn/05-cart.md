@@ -1,6 +1,6 @@
 # Lesson 5 · Cart
 
-Part 1 is the database (stage 02-data), part 2 the API (stage 03-api). The screens get added when stage 04 lands.
+Part 1 is the database (stage 02-data), part 2 the API (stage 03-api), part 3 the screens (stage 04-web).
 
 ## 1. Composite primary keys
 
@@ -100,10 +100,23 @@ But a record holding a `List` compares that list **by reference**. The first tes
 
 `CartController` has `[AllowAnonymous]`, but `UseAuthentication()` still reads a Bearer token when one is sent. So `User` is the customer if the token is valid, and anonymous otherwise. The trap: an **expired** token also looks anonymous, and the customer would suddenly see an empty guest cart. `CartController.cs:52` checks for that. A token was sent but didn't authenticate, so the answer is 401, and the web app refreshes and retries.
 
+# Part 3 · The screens (stage 04-web)
+
+## 13. The cookie the web app never touches
+
+The guest cart works without one line of cookie code in React. The API sets `sf_cart` as **HttpOnly**, so JavaScript can't read it, and the browser sends it with every `/api` request on its own (`credentials: "same-origin"` in `apiFetch`). The React side only knows "there is a cart". That's the payoff of keeping identity on the server.
+
+## 14. Load once the session is known
+
+`CartProvider` waits for `loading` from `AuthProvider` before asking for the cart. If it didn't, the page would first load the **guest** cart and a moment later the **customer's**, flashing the wrong contents. The test "loads the customer's cart with their token once the session is known" checks that there's exactly one call, and that it carries the Bearer token.
+
+## 15. The server owns the math
+
+The cart page never multiplies prices. `lineTotal`, `subtotal` and `itemCount` come from `CartService.ReadAsync`, computed in `decimal`. In JS, `0.1 + 0.2` isn't `0.3`, so money math in the browser is a bug waiting to happen.
+
 ## Exercises
 
-**Part 1.** 
-Spec rule 10 says a guest cookie that doesn't match a cart gets a fresh empty cart. Before the API exists, write a **data** test in `CartDataTests` showing why the API must look the cart up by id **and** `UserId == null`. Inside `api.RolledBack`, create a cart that belongs to a user, then show that `db.Carts.Where(c => c.Id == thatId && c.UserId == null)` finds nothing. In the API stage, this is what stops a guest cookie from opening a customer's cart.
+**Part 1.** Spec rule 10 says a guest cookie that doesn't match a cart gets a fresh empty cart. Before the API exists, write a **data** test in `CartDataTests` showing why the API must look the cart up by id **and** `UserId == null`. Inside `api.RolledBack`, create a cart that belongs to a user, then show that `db.Carts.Where(c => c.Id == thatId && c.UserId == null)` finds nothing. In the API stage, this is what stops a guest cookie from opening a customer's cart.
 
 **Part 2.** Add `GET /api/cart/count` that returns just `{ itemCount }` for the cart badge, without building the full cart. Reuse `FindIdAsync`, then sum `Quantity` in SQL with `SumAsync`. Test it for a guest with two lines and for an empty cart.
 

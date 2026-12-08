@@ -1,11 +1,13 @@
 import { forwardRef, type AnchorHTMLAttributes } from "react";
 import { BrowserRouter, Link as RouterLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from "react-router";
-import { AppBar, Button, Container, LinkProvider, Menu, SkipLink, Spinner, ToastProvider } from "@stylhero/ui";
-import { ChevronDown, LogOut, Package, Shield } from "lucide-react";
+import { AppBar, Button, Container, CountBadge, IconButton, LinkProvider, Menu, SkipLink, Spinner, Stack, ToastProvider } from "@stylhero/ui";
+import { ChevronDown, LogOut, Package, Shield, ShoppingCart } from "lucide-react";
 import { AuthProvider, useAuth } from "./auth/AuthProvider";
 import { RegisterPage, SignInPage } from "./auth/AuthPages";
 import { UsersPage } from "./admin/UsersPage";
 import { InventoryPage } from "./inventory/InventoryPage";
+import { CartPage } from "./cart/CartPage";
+import { CartProvider, useCart } from "./cart/CartProvider";
 import { CatalogPage } from "./catalog/CatalogPage";
 import { ProductPage } from "./catalog/ProductPage";
 
@@ -45,6 +47,19 @@ function AccountActions() {
   );
 }
 
+function CartButton() {
+  const { cart } = useCart();
+  const count = cart?.itemCount ?? 0;
+  // the button says "Cart"; the badge adds "3 items in cart" for screen readers (hidden at 0)
+  return (
+    <CountBadge count={count} label={`${count} ${count === 1 ? "item" : "items"} in cart`}>
+      <IconButton href="/cart" label="Cart" variant="ghost">
+        <ShoppingCart size={18} aria-hidden />
+      </IconButton>
+    </CountBadge>
+  );
+}
+
 /** Routes inside need the Admin role; signed-out users go to sign in and come back after. */
 function RequireAdmin() {
   const { user, isAdmin, loading } = useAuth();
@@ -60,7 +75,12 @@ function Layout() {
   return (
     <>
       <SkipLink href="#main" />
-      <AppBar logo="Storefront" links={[{ label: "Shop", href: "/", active: pathname === "/" || pathname.startsWith("/products") }]} actions={<AccountActions />} />
+      <AppBar logo="Storefront" links={[{ label: "Shop", href: "/", active: pathname === "/" || pathname.startsWith("/products") }]} actions={
+          <Stack direction="row" gap={2} align="center">
+            <CartButton />
+            <AccountActions />
+          </Stack>
+        } />
       <Container as="main" id="main" style={{ paddingBlock: 32 }}>
         <Outlet />
       </Container>
@@ -76,6 +96,7 @@ export function AppRoutes() {
         <Route path="products/:slug" element={<ProductPage />} />
         <Route path="signin" element={<SignInPage />} />
         <Route path="register" element={<RegisterPage />} />
+        <Route path="cart" element={<CartPage />} />
         <Route element={<RequireAdmin />}>
           <Route path="admin/users" element={<UsersPage />} />
           <Route path="admin/inventory" element={<InventoryPage />} />
@@ -90,7 +111,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <LinkProvider component={AppLink}>
       <ToastProvider>
-        <AuthProvider>{children}</AuthProvider>
+        <AuthProvider>
+          <CartProvider>{children}</CartProvider>
+        </AuthProvider>
       </ToastProvider>
     </LinkProvider>
   );
