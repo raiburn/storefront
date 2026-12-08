@@ -1,6 +1,6 @@
 # Spec: Checkout and orders
 
-Status: **draft, waiting on the open questions**.
+Status: **approved 2026-12-08**.
 
 ## Goal
 A shopper turns their cart into an order: they give a shipping address, pay, and get an order number. Stock for the order is reserved in the fulfillment almacén so it can't be sold twice. Afterwards the customer can see their order history and each order's detail, and cancel an order that hasn't shipped. Shipping orders from the admin side comes with the next feature (admin products and orders).
@@ -10,7 +10,7 @@ A shopper turns their cart into an order: they give a shipping address, pay, and
 2. An empty cart, or a cart with any problem line (`unavailable`, `outOfStock`, `notEnoughStock`), can't be checked out: 409 naming the lines.
 3. The client sends the total it showed the shopper. If the server's total differs (a price changed in between), it's a 409 with the new cart, and nothing is charged or reserved.
 4. Placing an order is **all or nothing**, in one transaction: reserve stock for every line, create the order, charge the payment, empty the cart. If any step fails, nothing is kept.
-5. Reserving raises `Reserved` on the fulfillment almacén's level for each variant; `OnHand` doesn't change until the order ships. Two shoppers racing for the last unit: one gets the order, the other a 409 (the `RowVersion` from the almacén feature makes the loser's update fail, and the retry sees no stock).
+5. Reserving raises `Reserved` on the fulfillment almacén's level for each variant; `OnHand` doesn't change until the order ships. Two shoppers racing for the last unit: one gets the order, the other a 409. (Built as one conditional `UPDATE … WHERE OnHand - Reserved >= quantity` per line, so SQL Server decides the race; see the API stage notes.)
 6. A declined payment is a 402 with the gateway's reason; no order, no reservation, and the cart is untouched.
 7. The same `Idempotency-Key` header sent twice (a double click, a retried request) returns the **same** order and charges once.
 8. An order keeps a **snapshot** of what was bought: SKU, product and variant names, unit price, quantity, line total, and the address. Later changes to products or prices don't change past orders.
@@ -41,7 +41,7 @@ Behind an `IPaymentGateway` interface (`ChargeAsync`, `RefundAsync`), so the ord
 ## Screens (Stylhero)
 - **Cart page**: the Checkout `Button` is enabled when the cart has no problems, and goes to `/checkout` (or to sign in first, for a guest).
 - **Checkout `/checkout`**: two `Card`s.
-  - Shipping address: `TextField`s and a `Select` for the state.
+  - Shipping address: `TextField`s.
   - Payment: the fields question 1 decides.
   - A summary `Card` beside them (below on a phone): lines, subtotal, shipping, total, and a **Place order** `Button` with `loading`.
   - Errors show as an `Alert` above the button; a total change shows the new total and asks to confirm again.
@@ -79,4 +79,8 @@ Admin order screens and marking orders shipped (next feature), emails, partial c
 - Snapshots instead of foreign-key lookups for history.
 
 ## Decisions
-_Waiting on Oscar._
+Answered by Oscar on 2026-12-08:
+1. **Fake payment gateway** behind `IPaymentGateway`, with Stripe-style test card numbers. Stripe later as one new class.
+2. **Sign in to check out.** No guest checkout.
+3. **Reserve when the order is placed**; shipping (next feature) turns it into an `Issue` movement; cancelling releases it.
+4. **Flat $5 shipping, free from $75**, from configuration; prices include tax.
