@@ -1,6 +1,6 @@
 # Ship: cart
 
-PR: (link added after opening)
+PR: https://github.com/raiburn/storefront/pull/4
 
 ## Lambda check
 - The cart lives in SQL Server, keyed by the cookie or the user id. Nothing is kept in memory between requests, so any Lambda instance can serve any shopper.
