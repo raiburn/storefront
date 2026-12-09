@@ -324,7 +324,10 @@ namespace Storefront.Api.Data.Migrations
                     b.HasIndex("Slug")
                         .IsUnique();
 
-                    b.ToTable("Categories");
+                    b.ToTable("Categories", t =>
+                        {
+                            t.HasCheckConstraint("CK_Categories_Slug", "LEN([Slug]) > 0 AND [Slug] COLLATE Latin1_General_BIN NOT LIKE '%[^a-z0-9-]%' AND [Slug] NOT LIKE '-%' AND [Slug] NOT LIKE '%-'");
+                        });
                 });
 
             modelBuilder.Entity("Storefront.Api.Data.InventoryLevel", b =>
@@ -632,10 +635,19 @@ namespace Storefront.Api.Data.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
                     b.Property<string>("Slug")
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
 
                     b.HasKey("Id");
 
@@ -644,7 +656,10 @@ namespace Storefront.Api.Data.Migrations
                     b.HasIndex("Slug")
                         .IsUnique();
 
-                    b.ToTable("Products");
+                    b.ToTable("Products", t =>
+                        {
+                            t.HasCheckConstraint("CK_Products_Slug", "LEN([Slug]) > 0 AND [Slug] COLLATE Latin1_General_BIN NOT LIKE '%[^a-z0-9-]%' AND [Slug] NOT LIKE '-%' AND [Slug] NOT LIKE '%-'");
+                        });
                 });
 
             modelBuilder.Entity("Storefront.Api.Data.ProductVariant", b =>
@@ -654,6 +669,12 @@ namespace Storefront.Api.Data.Migrations
                         .HasColumnType("int");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -666,6 +687,12 @@ namespace Storefront.Api.Data.Migrations
 
                     b.Property<int>("ProductId")
                         .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
 
                     b.Property<string>("Sku")
                         .IsRequired()
@@ -682,6 +709,8 @@ namespace Storefront.Api.Data.Migrations
                     b.ToTable("ProductVariants", t =>
                         {
                             t.HasCheckConstraint("CK_ProductVariants_Price", "[Price] >= 0");
+
+                            t.HasCheckConstraint("CK_ProductVariants_Sku", "LEN([Sku]) > 0 AND [Sku] COLLATE Latin1_General_BIN NOT LIKE '%[^A-Z0-9-]%'");
                         });
                 });
 

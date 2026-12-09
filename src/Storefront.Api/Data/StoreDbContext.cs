@@ -29,6 +29,9 @@ public class StoreDbContext(DbContextOptions<StoreDbContext> options) : Identity
     /// <summary>Order numbers come from this sequence: unique and never reused, even if an insert rolls back.</summary>
     public const string OrderNumberSequence = "OrderNumbers";
     public const int FirstOrderNumber = 100001;
+    /// <summary>Lowercase letters, digits and inner dashes: "canvas-work-jacket". Binary collation, so "A" isn't "a".</summary>
+    private const string SlugCheck =
+        "LEN([Slug]) > 0 AND [Slug] COLLATE Latin1_General_BIN NOT LIKE '%[^a-z0-9-]%' AND [Slug] NOT LIKE '-%' AND [Slug] NOT LIKE '%-'";
     public const int MaxCarrierLength = 50;
     public const int MaxTrackingNumberLength = 100;
 
@@ -57,6 +60,7 @@ public class StoreDbContext(DbContextOptions<StoreDbContext> options) : Identity
             e.Property(c => c.Name).HasMaxLength(100);
             e.Property(c => c.Slug).HasMaxLength(100);
             e.HasIndex(c => c.Slug).IsUnique();
+            e.ToTable(t => t.HasCheckConstraint("CK_Categories_Slug", SlugCheck));
         });
 
         b.Entity<Product>(e =>
@@ -66,6 +70,8 @@ public class StoreDbContext(DbContextOptions<StoreDbContext> options) : Identity
             e.Property(p => p.Description).HasMaxLength(4000);
             e.Property(p => p.ImageUrl).HasMaxLength(500);
             e.HasIndex(p => p.Slug).IsUnique();
+            e.Property(p => p.RowVersion).IsRowVersion();
+            e.ToTable(t => t.HasCheckConstraint("CK_Products_Slug", SlugCheck));
             e.HasOne(p => p.Category).WithMany(c => c.Products).HasForeignKey(p => p.CategoryId).OnDelete(DeleteBehavior.Restrict);
         });
 
@@ -76,7 +82,15 @@ public class StoreDbContext(DbContextOptions<StoreDbContext> options) : Identity
             e.Property(v => v.Price).HasPrecision(10, 2);
             e.HasIndex(v => v.Sku).IsUnique();
             e.HasOne(v => v.Product).WithMany(p => p.Variants).HasForeignKey(v => v.ProductId).OnDelete(DeleteBehavior.Cascade);
-            e.ToTable(t => t.HasCheckConstraint("CK_ProductVariants_Price", "[Price] >= 0"));
+            e.Property(v => v.RowVersion).IsRowVersion();
+            // IsActive and CreatedAt get no database default here: a bool default of true would make EF skip
+            // sending `false` (the CLR default). The AdminCatalog migration fills existing rows instead.
+            e.ToTable(t =>
+            {
+                t.HasCheckConstraint("CK_ProductVariants_Price", "[Price] >= 0");
+                // a binary collation makes the range case-sensitive: the database's default collation would let "jkt-1" through
+                t.HasCheckConstraint("CK_ProductVariants_Sku", "LEN([Sku]) > 0 AND [Sku] COLLATE Latin1_General_BIN NOT LIKE '%[^A-Z0-9-]%'");
+            });
         });
 
         b.Entity<Warehouse>(e =>

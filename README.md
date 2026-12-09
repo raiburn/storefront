@@ -11,6 +11,7 @@ A full stack online store: an **ASP.NET Core** Web API on **SQL Server** with **
 - **Almacén (inventory)**: several warehouses with one that ships online orders; stock per variant per almacén (on hand, reserved, available, reorder point); receipts, issues, physical-count adjustments and transfers, each written to an insert-only ledger with the admin who did it. Optimistic concurrency (`rowversion`) so two people can't oversell the same units; lost races get a 409, never a wrong number.
 - **Cart**: guest carts (HttpOnly cookie) and customer carts in SQL Server; signing in merges the guest cart into the account in one transaction, capping lines at 10 and at stock. Every read re-checks today's price and stock and flags lines that are discontinued, sold out or short; the subtotal is decimal math on the server.
 - **Checkout and orders**: signed-in customers place an order with a shipping address and a card (a fake payment gateway behind an interface, with Stripe's test numbers). One transaction reserves stock in the shipping almacén with conditional updates (two shoppers can't get the last unit), saves the order with a copy of what was bought, charges and empties the cart; any failure undoes it all and refunds. Idempotency keys make retries safe. Order numbers (`SF-100001`) come from a SQL Server sequence. Customers see their order history and can cancel an unshipped order, which releases the stock and refunds. Flat $5 shipping, free from $75.
+- **Admin catalog**: admins create and edit products (slug made from the name, accents stripped), variants (SKU, name, price) and categories. Nothing is deleted: products and variants are retired, and the shop and carts treat a retired variant as unavailable. New products start hidden and need an active variant to go live. A SKU can be corrected until it has stock movements or orders. Edits carry the row's `rowversion`, so a second admin saving an old copy gets a 409 instead of overwriting. Formats and uniqueness are enforced by the database too, so even a race ends as a 409.
 - **Admin orders**: admins list every customer's orders (filter by status, search by number or email) and ship one: in one transaction each line's reservation becomes an `Issue` movement in the ledger (on hand and reserved drop together, with the order number as reference and the admin as author), with optional carrier and tracking shown to the customer. The store can cancel a paid order with a reason. A customer cancelling while an admin ships can't both win: the order's `rowversion` makes one a 409, and the stock stays consistent.
 - **Storefront (web/)**: React + TypeScript + Vite with the [Stylhero](https://github.com/raiburn/stylhero) design system: catalog with search, filters, sorting and paging, product pages with a variant picker and add to cart, a cart page, checkout, order history and order detail with cancel, sign in, create account, an admin users screen, and an admin inventory screen (stock with low-stock filter, almacenes, movement ledger, a movement drawer and a transfer dialog), with React Router. Vitest + Testing Library tests.
 - **AWS Lambda ready**: the same app runs as a Lambda behind API Gateway (`AddAWSLambdaHosting`), with a SAM template in `deploy/aws/`. Not deployed yet; see `references/aws.md`.
@@ -23,7 +24,7 @@ A full stack online store: an **ASP.NET Core** Web API on **SQL Server** with **
 - [x] Cart (guest and signed in)
 - [x] Checkout and orders, with stock reserved in a transaction
 - [x] Admin: orders (list, ship with the stock issued in the ledger, cancel for the store)
-- [ ] Admin: products and variants
+- [x] Admin: products, variants and categories (retire instead of delete, SKU locks once used, version-checked edits)
 - [x] Storefront screens for cart, checkout and order history
 - [ ] Deploy to AWS (Lambda + API Gateway, RDS SQL Server, S3 + CloudFront)
 
@@ -92,6 +93,10 @@ cd web && npm test          # Vitest
 | GET | `/api/admin/orders/{number}` | Admin: the order plus customer, almacén, payment and refund ids |
 | POST | `/api/admin/orders/{number}/ship` | Admin, optional `{ carrier, trackingNumber }`: reservation → `Issue` movement per line; 409 if not paid or the reservation is gone |
 | POST | `/api/admin/orders/{number}/cancel` | Admin, `{ reason }`: release, refund, reason on the timeline; 409 if not paid |
+| GET · POST | `/api/admin/products` | Admin: all products (`categoryId`, `status`, `q`, paged) · create (inactive; slug from the name if blank) |
+| GET · PUT | `/api/admin/products/{id}` | Admin: one product with all variants, stock, `skuLocked` and `version` · edit with `version` (409 if stale) |
+| POST · PUT | `/api/admin/products/{id}/variants[/{variantId}]` | Admin: add a variant · edit one (SKU locked once used; `isActive` to retire) |
+| GET · POST · PUT · DELETE | `/api/admin/categories[/{id}]` | Admin: categories with product counts; delete only when empty |
 | GET | `/health` | Health check |
 
 ## How work is organized

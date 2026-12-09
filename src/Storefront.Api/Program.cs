@@ -25,6 +25,7 @@ builder.Services.AddDbContext<StoreDbContext>(o =>
         // Lambda and RDS can drop idle connections; retry transient SQL errors instead of failing the request
         sql => sql.EnableRetryOnFailure()));
 builder.Services.AddScoped<CatalogService>();
+builder.Services.AddScoped<AdminCatalogService>();
 builder.Services.AddScoped<InventoryService>();
 builder.Services.AddScoped<CartService>();
 builder.Services.AddScoped<OrderService>();

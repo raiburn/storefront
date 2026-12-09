@@ -81,7 +81,7 @@ public partial class OrderDataTests(ApiFactory api)
     public async Task Deleting_a_variant_keeps_the_order_line_and_its_snapshot() => await api.RolledBack(async db =>
     {
         var category = await db.Categories.FirstAsync();
-        var product = new Product { Name = "Gone soon", Slug = $"gone-{Guid.NewGuid():N}", CategoryId = category.Id, Variants = [new() { Sku = $"GONE-{Guid.NewGuid():N}"[..20], Name = "One size", Price = 10m }] };
+        var product = new Product { Name = "Gone soon", Slug = $"gone-{Guid.NewGuid():N}", CategoryId = category.Id, Variants = [new() { Sku = $"GONE-{Guid.NewGuid():N}"[..20].ToUpperInvariant(), Name = "One size", Price = 10m }] };
         db.Products.Add(product);
         await db.SaveChangesAsync();
 

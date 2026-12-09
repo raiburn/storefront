@@ -1,10 +1,13 @@
 import { forwardRef, type AnchorHTMLAttributes } from "react";
 import { BrowserRouter, Link as RouterLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from "react-router";
 import { AppBar, Button, Container, CountBadge, IconButton, LinkProvider, Menu, SkipLink, Spinner, Stack, ToastProvider } from "@stylhero/ui";
-import { ChevronDown, ClipboardList, LogOut, Package, Receipt, Shield, ShoppingCart } from "lucide-react";
+import { ChevronDown, ClipboardList, FolderTree, LogOut, Package, Receipt, Shield, ShoppingCart, Tags } from "lucide-react";
 import { AuthProvider, useAuth } from "./auth/AuthProvider";
 import { RegisterPage, SignInPage } from "./auth/AuthPages";
+import { AdminCategoriesPage } from "./admin/CategoriesPage";
 import { AdminOrderPage, AdminOrdersPage } from "./admin/OrdersPage";
+import { ProductEditorPage } from "./admin/ProductEditorPage";
+import { AdminProductsPage } from "./admin/ProductsPage";
 import { UsersPage } from "./admin/UsersPage";
 import { InventoryPage } from "./inventory/InventoryPage";
 import { CartPage } from "./cart/CartPage";
@@ -41,6 +44,8 @@ function AccountActions() {
         { label: "Orders", icon: <Receipt size={16} aria-hidden />, onSelect: () => navigate("/orders") },
         ...(isAdmin
           ? [
+              { label: "Admin: products", icon: <Tags size={16} aria-hidden />, onSelect: () => navigate("/admin/products") },
+              { label: "Admin: categories", icon: <FolderTree size={16} aria-hidden />, onSelect: () => navigate("/admin/categories") },
               { label: "Admin: orders", icon: <ClipboardList size={16} aria-hidden />, onSelect: () => navigate("/admin/orders") },
               { label: "Admin: inventory", icon: <Package size={16} aria-hidden />, onSelect: () => navigate("/admin/inventory") },
               { label: "Admin: users", icon: <Shield size={16} aria-hidden />, onSelect: () => navigate("/admin/users") },
@@ -117,6 +122,10 @@ export function AppRoutes() {
           <Route path="orders/:number" element={<OrderPage />} />
         </Route>
         <Route element={<RequireAdmin />}>
+          <Route path="admin/products" element={<AdminProductsPage />} />
+          <Route path="admin/products/new" element={<ProductEditorPage />} />
+          <Route path="admin/products/:id" element={<ProductEditorPage />} />
+          <Route path="admin/categories" element={<AdminCategoriesPage />} />
           <Route path="admin/orders" element={<AdminOrdersPage />} />
           <Route path="admin/orders/:number" element={<AdminOrderPage />} />
           <Route path="admin/users" element={<UsersPage />} />

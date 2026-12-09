@@ -18,8 +18,8 @@ public class CatalogService(StoreDbContext db)
         var page = Math.Max(1, q.Page);
         var pageSize = Math.Clamp(q.PageSize, 1, MaxPageSize);
 
-        // only products that are active and have something to sell
-        var products = db.Products.Where(p => p.IsActive && p.Variants.Any());
+        // only active products with at least one active variant: something to sell
+        var products = db.Products.Where(p => p.IsActive && p.Variants.Any(v => v.IsActive));
 
         if (!string.IsNullOrWhiteSpace(q.Search))
         {
@@ -33,16 +33,16 @@ public class CatalogService(StoreDbContext db)
         {
             var min = q.MinPrice ?? 0;
             var max = q.MaxPrice ?? decimal.MaxValue;
-            products = products.Where(p => p.Variants.Any(v => v.Price >= min && v.Price <= max));
+            products = products.Where(p => p.Variants.Any(v => v.IsActive && v.Price >= min && v.Price <= max));
         }
         if (q.InStockOnly)
-            products = products.Where(p => p.Variants.Any(v => v.Inventory.Where(i => i.Warehouse.IsFulfillment).Sum(i => i.OnHand - i.Reserved) > 0));
+            products = products.Where(p => p.Variants.Any(v => v.IsActive && v.Inventory.Where(i => i.Warehouse.IsFulfillment).Sum(i => i.OnHand - i.Reserved) > 0));
 
         // sort on the entities; EF can't translate ordering by a property of a projected record
         products = q.Sort switch
         {
-            ProductSort.PriceAsc => products.OrderBy(p => p.Variants.Min(v => v.Price)).ThenBy(p => p.Id),
-            ProductSort.PriceDesc => products.OrderByDescending(p => p.Variants.Min(v => v.Price)).ThenBy(p => p.Id),
+            ProductSort.PriceAsc => products.OrderBy(p => p.Variants.Where(v => v.IsActive).Min(v => v.Price)).ThenBy(p => p.Id),
+            ProductSort.PriceDesc => products.OrderByDescending(p => p.Variants.Where(v => v.IsActive).Min(v => v.Price)).ThenBy(p => p.Id),
             ProductSort.Name => products.OrderBy(p => p.Name).ThenBy(p => p.Id),
             _ => products.OrderByDescending(p => p.CreatedAt).ThenByDescending(p => p.Id),
         };
@@ -53,9 +53,9 @@ public class CatalogService(StoreDbContext db)
             p.Slug,
             p.Category.Slug,
             p.ImageUrl,
-            p.Variants.Min(v => v.Price),
-            p.Variants.Max(v => v.Price),
-            p.Variants.Any(v => v.Inventory.Where(i => i.Warehouse.IsFulfillment).Sum(i => i.OnHand - i.Reserved) > 0)));
+            p.Variants.Where(v => v.IsActive).Min(v => v.Price),
+            p.Variants.Where(v => v.IsActive).Max(v => v.Price),
+            p.Variants.Any(v => v.IsActive && v.Inventory.Where(i => i.Warehouse.IsFulfillment).Sum(i => i.OnHand - i.Reserved) > 0)));
 
         var total = await products.CountAsync(ct);
         var items = await rows.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
@@ -64,7 +64,7 @@ public class CatalogService(StoreDbContext db)
 
     public async Task<ProductDetailDto?> GetProductAsync(string slug, CancellationToken ct) =>
         await db.Products
-            .Where(p => p.Slug == slug && p.IsActive)
+            .Where(p => p.Slug == slug && p.IsActive && p.Variants.Any(v => v.IsActive)) // same rule as the list
             .Select(p => new ProductDetailDto(
                 p.Id,
                 p.Name,
@@ -72,7 +72,7 @@ public class CatalogService(StoreDbContext db)
                 p.Description,
                 new CategoryDto(p.Category.Id, p.Category.Name, p.Category.Slug, 0),
                 p.ImageUrl,
-                p.Variants.OrderBy(v => v.Price).ThenBy(v => v.Id)
+                p.Variants.Where(v => v.IsActive).OrderBy(v => v.Price).ThenBy(v => v.Id)
                     // stock shown = available units in the almacén that ships online orders (cart spec, decision 3)
                     .Select(v => new VariantDto(v.Id, v.Sku, v.Name, v.Price,
                         v.Inventory.Where(i => i.Warehouse.IsFulfillment).Sum(i => i.OnHand - i.Reserved)))
