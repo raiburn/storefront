@@ -3,7 +3,8 @@ import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { authFor, customer, mockApi, renderApp, type Call } from "../test/render";
 import type { Cart, CartLine } from "../cart/api";
-import { parseExpiry, type CheckoutQuote, type Order } from "./api";
+import { ok, order } from "../test/orders";
+import { parseExpiry, type CheckoutQuote } from "./api";
 
 const signedIn = { "POST /api/auth/refresh": authFor(customer) };
 const signedOut = { "POST /api/auth/refresh": { status: 401 } };
@@ -22,19 +23,6 @@ const quoteOf = (cart: Cart, shippingCost = 5): CheckoutQuote => ({
   cart, subtotal: cart.subtotal, shippingCost, total: cart.subtotal + shippingCost, currency: "USD", freeShippingFrom: 75,
   canPlaceOrder: cart.items.length > 0 && !cart.hasProblems,
 });
-
-const order = (over: Partial<Order> = {}): Order => ({
-  number: "SF-100001", status: "paid", placedAt: "2026-12-08T18:00:00Z", currency: "USD",
-  subtotal: 40, shippingCost: 5, total: 45, itemCount: 2,
-  lines: [{ sku: "SHT-FLN-M-RED", productName: "Flannel Shirt", variantName: "M / Red", productSlug: "flannel-shirt", unitPrice: 20, quantity: 2, lineTotal: 40 }],
-  address: { fullName: "Ana López", line1: "Calle Rosales 12", line2: null, city: "Hermosillo", state: "Sonora", postalCode: "83000", country: "Mexico", phone: "6620000000" },
-  events: [{ status: "paid", at: "2026-12-08T18:00:00Z", note: "Order placed and paid." }],
-  canCancel: true,
-  ...over,
-});
-
-/** Orders have a `status` field, which mockApi would read as an HTTP status: wrap them. */
-const ok = (body: Order) => ({ status: 200, body });
 
 const sent = (calls: Call[], method: string, url: string) => calls.filter((c) => c.method === method && c.url === url);
 

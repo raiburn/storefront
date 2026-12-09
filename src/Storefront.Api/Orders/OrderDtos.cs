@@ -43,6 +43,32 @@ public record OrderDto(
     IReadOnlyList<OrderLineDto> Lines,
     AddressDto Address,
     IReadOnlyList<OrderEventDto> Events,
+    DateTime? ShippedAt,
+    string? Carrier,
+    string? TrackingNumber,
     bool CanCancel);
 
 public record OrderSummaryDto(string Number, OrderStatus Status, DateTime PlacedAt, int ItemCount, decimal Total, string Currency);
+
+// ---------------- admin ----------------
+
+/// <summary>One row of the admin order list: like the customer's, plus whose order it is.</summary>
+public record AdminOrderSummaryDto(string Number, OrderStatus Status, DateTime PlacedAt, string CustomerEmail, int ItemCount, decimal Total, string Currency);
+
+/// <summary>
+/// The customer's view of the order, wrapped with what only the store sees. Composition instead of copying
+/// OrderDto's twenty fields: the web app reuses its order components on `order`.
+/// </summary>
+public record AdminOrderDto(OrderDto Order, string CustomerEmail, string Warehouse, string? PaymentId, string? RefundId, bool CanShip);
+
+/// <summary>Both optional: a blank value is stored as no value.</summary>
+public record ShipOrderRequest(
+    [StringLength(StoreDbContext.MaxCarrierLength)] string? Carrier,
+    [StringLength(StoreDbContext.MaxTrackingNumberLength)] string? TrackingNumber);
+
+/// <summary>[Required] also rejects a reason that is only spaces.</summary>
+public record AdminCancelRequest([Required, StringLength(AdminCancelRequest.MaxReasonLength)] string Reason)
+{
+    /// <summary>Leaves room in the 200-character event note for "Cancelled by the store: … Payment refunded."</summary>
+    public const int MaxReasonLength = 140;
+}

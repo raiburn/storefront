@@ -41,10 +41,21 @@ export type Order = {
   lines: OrderLine[];
   address: Address;
   events: { status: OrderStatus; at: string; note: string | null }[];
+  shippedAt: string | null;
+  carrier: string | null;
+  trackingNumber: string | null;
   canCancel: boolean;
 };
 
 export type OrderSummary = { number: string; status: OrderStatus; placedAt: string; itemCount: number; total: number; currency: string };
+
+/** Mirrors AdminOrderSummaryDto. */
+export type AdminOrderSummary = OrderSummary & { customerEmail: string };
+
+/** Mirrors AdminOrderDto: the customer's view of the order, plus what only the store sees. */
+export type AdminOrder = { order: Order; customerEmail: string; warehouse: string; paymentId: string | null; refundId: string | null; canShip: boolean };
+
+export const orderStatuses: OrderStatus[] = ["paid", "shipped", "cancelled"];
 
 export const statusLabel: Record<OrderStatus, string> = { paid: "Paid", shipped: "Shipped", cancelled: "Cancelled" };
 export const statusTone = { paid: "info", shipped: "success", cancelled: "neutral" } as const satisfies Record<OrderStatus, string>;
@@ -71,3 +82,15 @@ export const ordersApi = {
     apiFetch<Order>("/api/orders", { method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify(body) }),
   cancel: (number: string) => apiFetch<Order>(`/api/orders/${encodeURIComponent(number)}/cancel`, { method: "POST" }),
 };
+
+const adminOrderPath = (number: string) => `/api/admin/orders/${encodeURIComponent(number)}`;
+
+export const adminOrdersApi = {
+  ship: (number: string, body: { carrier: string; trackingNumber: string }) =>
+    apiFetch<AdminOrder>(`${adminOrderPath(number)}/ship`, { method: "POST", body: JSON.stringify(body) }),
+  cancel: (number: string, reason: string) =>
+    apiFetch<AdminOrder>(`${adminOrderPath(number)}/cancel`, { method: "POST", body: JSON.stringify({ reason }) }),
+};
+
+/** Same limits as the API (StoreDbContext.MaxCarrierLength, MaxTrackingNumberLength, AdminCancelRequest.MaxReasonLength). */
+export const limits = { carrier: 50, trackingNumber: 100, reason: 140 } as const;

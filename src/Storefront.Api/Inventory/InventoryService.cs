@@ -211,6 +211,11 @@ public class InventoryService(StoreDbContext db, TimeProvider clock)
             var sku = q.Sku.Trim();
             movements = movements.Where(m => m.Variant.Sku == sku);
         }
+        if (!string.IsNullOrWhiteSpace(q.Reference))
+        {
+            var reference = q.Reference.Trim();
+            movements = movements.Where(m => m.Reference == reference);
+        }
 
         var total = await movements.CountAsync(ct);
         var items = await movements

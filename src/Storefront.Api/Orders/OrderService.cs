@@ -15,7 +15,7 @@ public class OrderException(int status, string message, IDictionary<string, stri
 
 /// <summary>
 /// Turns a customer's cart into a paid order (reserving its stock in the fulfillment almacén), lists their
-/// orders and cancels one that hasn't shipped.
+/// orders and cancels one that hasn't shipped. Admins list everyone's orders, ship them and cancel for the store.
 /// </summary>
 public class OrderService(StoreDbContext db, CartService carts, IPaymentGateway payments, IOptions<CheckoutOptions> options, TimeProvider clock)
 {
@@ -163,36 +163,159 @@ public class OrderService(StoreDbContext db, CartService carts, IPaymentGateway 
     }
 
     /// <summary>Someone else's order is a 404 like a missing one, so order numbers can't be probed.</summary>
-    public async Task<OrderDto> GetAsync(string userId, string number, CancellationToken ct)
-    {
-        var o = await db.Orders.AsNoTracking()
-            .Include(x => x.Lines.OrderBy(l => l.LineNumber)).ThenInclude(l => l.Variant!).ThenInclude(v => v.Product)
-            .Include(x => x.Events.OrderBy(ev => ev.At).ThenBy(ev => ev.Id))
-            .AsSplitQuery()
-            .SingleOrDefaultAsync(x => x.Number == number && x.UserId == userId, ct) ?? throw NotFound(number);
+    public async Task<OrderDto> GetAsync(string userId, string number, CancellationToken ct) =>
+        ToDto(await LoadAsync(number, userId, ct));
 
-        var a = o.Address;
-        return new OrderDto(
-            o.Number, o.Status, o.PlacedAt, o.Currency, o.Subtotal, o.ShippingCost, o.Total, o.Lines.Sum(l => l.Quantity),
-            o.Lines.Select(l => new OrderLineDto(l.Sku, l.ProductName, l.VariantName, l.Variant?.Product.Slug, l.UnitPrice, l.Quantity, l.LineTotal)).ToList(),
-            new AddressDto(a.FullName, a.Line1, a.Line2, a.City, a.State, a.PostalCode, a.Country, a.Phone),
-            o.Events.Select(ev => new OrderEventDto(ev.Status, ev.At, ev.Note)).ToList(),
-            CanCancel: o.Status == OrderStatus.Paid);
+    /// <summary>A customer cancels their own paid order.</summary>
+    public async Task<OrderDto> CancelAsync(string userId, string number, CancellationToken ct)
+    {
+        await CancelCoreAsync(number, ownerId: userId, byId: null, "Cancelled by the customer. Payment refunded.", ct);
+        return await GetAsync(userId, number, ct);
     }
 
-    /// <summary>Only a paid, unshipped order: releases its reservation, refunds the charge, records the event.</summary>
-    public async Task<OrderDto> CancelAsync(string userId, string number, CancellationToken ct)
+    // ---------------- admin ----------------
+
+    /// <summary>
+    /// Every customer's orders. The filters are added to the query one by one; nothing runs until CountAsync and
+    /// ToListAsync, so it is still one SQL query each, with only the WHERE clauses that were asked for.
+    /// </summary>
+    public async Task<PagedResult<AdminOrderSummaryDto>> AdminListAsync(OrderStatus? status, string? search, int page, int pageSize, CancellationToken ct)
+    {
+        page = Math.Max(page, 1);
+        pageSize = Math.Clamp(pageSize, 1, MaxPageSize);
+        IQueryable<Order> orders = db.Orders;
+        if (status is not null) orders = orders.Where(o => o.Status == status);
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var text = search.Trim();
+            // SQL Server's default collation compares without case, so "ANA@" finds "ana@"
+            orders = orders.Where(o => o.Number.Contains(text) || o.User.Email!.Contains(text));
+        }
+
+        var items = await orders
+            .OrderByDescending(o => o.PlacedAt).ThenByDescending(o => o.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize)
+            .Select(o => new AdminOrderSummaryDto(o.Number, o.Status, o.PlacedAt, o.User.Email!, o.Lines.Sum(l => l.Quantity), o.Total, o.Currency))
+            .ToListAsync(ct);
+        return new PagedResult<AdminOrderSummaryDto>(items, page, pageSize, await orders.CountAsync(ct));
+    }
+
+    public async Task<AdminOrderDto> AdminGetAsync(string number, CancellationToken ct)
+    {
+        var o = await LoadAsync(number, ownerId: null, ct);
+        return new AdminOrderDto(ToDto(o), o.User.Email!, o.Warehouse.Code, o.PaymentId, o.RefundId, CanShip: o.Status == OrderStatus.Paid);
+    }
+
+    /// <summary>
+    /// Ships a paid order. All or nothing: each line's reservation becomes an Issue movement (OnHand and Reserved
+    /// both drop), then the order is marked shipped. If any line's reservation is gone, nothing is kept.
+    /// </summary>
+    public async Task<AdminOrderDto> ShipAsync(string adminId, string number, ShipOrderRequest? req, CancellationToken ct)
     {
         await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             db.ChangeTracker.Clear();
             await using var tx = await db.Database.BeginTransactionAsync(ct);
             var order = await db.Orders.Include(o => o.Lines)
-                .SingleOrDefaultAsync(o => o.Number == number && o.UserId == userId, ct) ?? throw NotFound(number);
+                .SingleOrDefaultAsync(o => o.Number == number, ct) ?? throw NotFound(number);
+            if (order.Status != OrderStatus.Paid)
+                throw Conflict($"Order {order.Number} is {order.Status.ToString().ToLowerInvariant()} and can't be shipped.");
+
+            var now = clock.GetUtcNow().UtcDateTime;
+            var noVariant = new List<string>();
+            foreach (var line in order.Lines.OrderBy(l => l.LineNumber)) // always the same order, so two writers can't deadlock
+            {
+                if (line.VariantId is not int variantId)
+                {
+                    noVariant.Add(line.Sku);
+                    continue;
+                }
+                var quantity = line.Quantity;
+                var level = db.InventoryLevels.Where(l => l.WarehouseId == order.WarehouseId && l.VariantId == variantId);
+
+                // one UPDATE moves both numbers, and only if this order's units are still reserved there
+                var issued = await level.Where(l => l.Reserved >= quantity && l.OnHand >= quantity)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(l => l.OnHand, l => l.OnHand - quantity)
+                        .SetProperty(l => l.Reserved, l => l.Reserved - quantity), ct);
+                if (issued == 0)
+                    throw Conflict($"{line.Sku} no longer has {quantity} reserved for this order. Check the inventory before shipping.");
+
+                // the UPDATE holds a lock on that row until we commit, so this read sees our value and no one else's
+                var onHandAfter = await level.Select(l => l.OnHand).SingleAsync(ct);
+                db.StockMovements.Add(new StockMovement
+                {
+                    WarehouseId = order.WarehouseId,
+                    VariantId = variantId,
+                    Type = MovementType.Issue,
+                    Quantity = -quantity,
+                    OnHandAfter = onHandAfter,
+                    Reason = $"Shipped order {order.Number}",
+                    Reference = order.Number,
+                    CreatedAt = now,
+                    CreatedById = adminId,
+                });
+            }
+
+            order.Status = OrderStatus.Shipped;
+            order.ShippedAt = now;
+            order.Carrier = Blank(req?.Carrier);
+            order.TrackingNumber = Blank(req?.TrackingNumber);
+            var note = noVariant.Count == 0 ? "Shipped." : $"Shipped. No stock movement for {string.Join(", ", noVariant)} (variant deleted).";
+            order.Events.Add(new OrderEvent { Status = OrderStatus.Shipped, At = now, ById = adminId, Note = Clip(note) });
+            await SaveOrderAsync(order, ct);
+            await tx.CommitAsync(ct);
+        });
+        return await AdminGetAsync(number, ct);
+    }
+
+    /// <summary>The store cancels for the customer (damaged at packing, fraud…): same as their cancel, plus a reason.</summary>
+    public async Task<AdminOrderDto> AdminCancelAsync(string adminId, string number, string reason, CancellationToken ct)
+    {
+        await CancelCoreAsync(number, ownerId: null, byId: adminId, $"Cancelled by the store: {reason.Trim().TrimEnd('.')}. Payment refunded.", ct);
+        return await AdminGetAsync(number, ct);
+    }
+
+    // ---------------- shared ----------------
+
+    /// <summary>Loads one order with everything its views show. ownerId null = any customer's (admin).</summary>
+    private async Task<Order> LoadAsync(string number, string? ownerId, CancellationToken ct) =>
+        await db.Orders.AsNoTracking()
+            .Include(x => x.Lines.OrderBy(l => l.LineNumber)).ThenInclude(l => l.Variant!).ThenInclude(v => v.Product)
+            .Include(x => x.Events.OrderBy(ev => ev.At).ThenBy(ev => ev.Id))
+            .Include(x => x.User)
+            .Include(x => x.Warehouse)
+            .AsSplitQuery()
+            .SingleOrDefaultAsync(x => x.Number == number && (ownerId == null || x.UserId == ownerId), ct) ?? throw NotFound(number);
+
+    private static OrderDto ToDto(Order o)
+    {
+        var a = o.Address;
+        return new OrderDto(
+            o.Number, o.Status, o.PlacedAt, o.Currency, o.Subtotal, o.ShippingCost, o.Total, o.Lines.Sum(l => l.Quantity),
+            o.Lines.Select(l => new OrderLineDto(l.Sku, l.ProductName, l.VariantName, l.Variant?.Product.Slug, l.UnitPrice, l.Quantity, l.LineTotal)).ToList(),
+            new AddressDto(a.FullName, a.Line1, a.Line2, a.City, a.State, a.PostalCode, a.Country, a.Phone),
+            o.Events.Select(ev => new OrderEventDto(ev.Status, ev.At, ev.Note)).ToList(),
+            o.ShippedAt, o.Carrier, o.TrackingNumber,
+            CanCancel: o.Status == OrderStatus.Paid);
+    }
+
+    /// <summary>
+    /// Cancels a paid order: releases its reservation, records the event, refunds. Shared by the customer's cancel
+    /// (ownerId = them, byId = null) and the store's (ownerId = null, byId = the admin), so the rules live in one place.
+    /// </summary>
+    private async Task CancelCoreAsync(string number, string? ownerId, string? byId, string note, CancellationToken ct)
+    {
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            var order = await db.Orders.Include(o => o.Lines)
+                .SingleOrDefaultAsync(o => o.Number == number && (ownerId == null || o.UserId == ownerId), ct) ?? throw NotFound(number);
             if (order.Status != OrderStatus.Paid)
                 throw Conflict($"Order {order.Number} is {order.Status.ToString().ToLowerInvariant()} and can't be cancelled.");
 
-            foreach (var line in order.Lines.Where(l => l.VariantId is not null))
+            foreach (var line in order.Lines.Where(l => l.VariantId is not null).OrderBy(l => l.LineNumber))
             {
                 var (variantId, quantity) = (line.VariantId, line.Quantity);
                 await db.InventoryLevels
@@ -200,18 +323,9 @@ public class OrderService(StoreDbContext db, CartService carts, IPaymentGateway 
                     .ExecuteUpdateAsync(s => s.SetProperty(l => l.Reserved, l => l.Reserved - quantity), ct);
             }
 
-            var now = clock.GetUtcNow().UtcDateTime;
             order.Status = OrderStatus.Cancelled;
-            order.Events.Add(new OrderEvent { Status = OrderStatus.Cancelled, At = now, Note = "Cancelled by the customer. Payment refunded." });
-            try
-            {
-                // RowVersion: if another request cancelled it first, this UPDATE matches nothing and EF throws
-                await db.SaveChangesAsync(ct);
-            }
-            catch (DbUpdateConcurrencyException)
-            {
-                throw Conflict($"Order {order.Number} changed at the same moment. Reload it.");
-            }
+            order.Events.Add(new OrderEvent { Status = OrderStatus.Cancelled, At = clock.GetUtcNow().UtcDateTime, ById = byId, Note = Clip(note) });
+            await SaveOrderAsync(order, ct);
 
             if (order.PaymentId is not null)
             {
@@ -220,7 +334,19 @@ public class OrderService(StoreDbContext db, CartService carts, IPaymentGateway 
             }
             await tx.CommitAsync(ct);
         });
-        return await GetAsync(userId, number, ct);
+    }
+
+    /// <summary>RowVersion: if someone else changed the order since we read it (a cancel racing a ship), the UPDATE matches nothing and EF throws.</summary>
+    private async Task SaveOrderAsync(Order order, CancellationToken ct)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw Conflict($"Order {order.Number} changed at the same moment. Reload it.");
+        }
     }
 
     // ---------------- helpers ----------------
@@ -239,6 +365,11 @@ public class OrderService(StoreDbContext db, CartService carts, IPaymentGateway 
         Country = a.Country.Trim(),
         Phone = a.Phone.Trim(),
     };
+
+    private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>OrderEvents.Note holds 200 characters; a long list of SKUs is cut with an ellipsis.</summary>
+    private static string Clip(string note) => note.Length <= 200 ? note : note[..199] + "…";
 
     private static string Money(decimal amount) => amount.ToString("C", CultureInfo.GetCultureInfo("en-US"));
 

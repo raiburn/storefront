@@ -1,6 +1,6 @@
 namespace Storefront.Api.Data;
 
-/// <summary>Where an order is in its life. Stored as text. Shipping comes with the admin orders feature.</summary>
+/// <summary>Where an order is in its life. Stored as text. Paid → Shipped (an admin) or Paid → Cancelled (customer or admin).</summary>
 public enum OrderStatus
 {
     /// <summary>Placed and paid; its stock is reserved in the almacén that ships it.</summary>
@@ -35,6 +35,11 @@ public class Order
     /// <summary>The payment gateway's reference for the charge.</summary>
     public string? PaymentId { get; set; }
     public string? RefundId { get; set; }
+    /// <summary>Set when an admin marks the order shipped; a check constraint keeps it in step with Status.</summary>
+    public DateTime? ShippedAt { get; set; }
+    /// <summary>Free text typed by the admin when shipping ("DHL"). Optional.</summary>
+    public string? Carrier { get; set; }
+    public string? TrackingNumber { get; set; }
     /// <summary>From the Idempotency-Key header. Unique per customer: the same key can only ever make one order.</summary>
     public required string IdempotencyKey { get; set; }
     public DateTime PlacedAt { get; set; } = DateTime.UtcNow;
@@ -82,4 +87,7 @@ public class OrderEvent
     public OrderStatus Status { get; set; }
     public DateTime At { get; set; } = DateTime.UtcNow;
     public string? Note { get; set; }
+    /// <summary>The admin who made this change. Null when the customer did it (placing or cancelling their own order).</summary>
+    public string? ById { get; set; }
+    public AppUser? By { get; set; }
 }

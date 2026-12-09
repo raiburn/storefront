@@ -381,6 +381,10 @@ namespace Storefront.Api.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("Carrier")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
                     b.Property<string>("Currency")
                         .IsRequired()
                         .HasMaxLength(3)
@@ -416,6 +420,9 @@ namespace Storefront.Api.Data.Migrations
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("rowversion");
 
+                    b.Property<DateTime?>("ShippedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<decimal>("ShippingCost")
                         .HasPrecision(10, 2)
                         .HasColumnType("decimal(10,2)");
@@ -432,6 +439,10 @@ namespace Storefront.Api.Data.Migrations
                     b.Property<decimal>("Total")
                         .HasPrecision(10, 2)
                         .HasColumnType("decimal(10,2)");
+
+                    b.Property<string>("TrackingNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.Property<string>("UserId")
                         .IsRequired()
@@ -491,6 +502,8 @@ namespace Storefront.Api.Data.Migrations
 
                     b.HasIndex("WarehouseId");
 
+                    b.HasIndex("Status", "PlacedAt");
+
                     b.HasIndex("UserId", "IdempotencyKey")
                         .IsUnique();
 
@@ -499,6 +512,8 @@ namespace Storefront.Api.Data.Migrations
                     b.ToTable("Orders", t =>
                         {
                             t.HasCheckConstraint("CK_Orders_Amounts", "[Subtotal] >= 0 AND [ShippingCost] >= 0 AND [Total] = [Subtotal] + [ShippingCost]");
+
+                            t.HasCheckConstraint("CK_Orders_ShippedAt", "([Status] = 'Shipped' AND [ShippedAt] IS NOT NULL) OR ([Status] <> 'Shipped' AND [ShippedAt] IS NULL)");
                         });
                 });
 
@@ -513,6 +528,9 @@ namespace Storefront.Api.Data.Migrations
                     b.Property<DateTime>("At")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("ById")
+                        .HasColumnType("nvarchar(450)");
+
                     b.Property<string>("Note")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
@@ -526,6 +544,8 @@ namespace Storefront.Api.Data.Migrations
                         .HasColumnType("nvarchar(20)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ById");
 
                     b.HasIndex("OrderId", "At");
 
@@ -752,6 +772,8 @@ namespace Storefront.Api.Data.Migrations
 
                     b.HasIndex("CreatedById");
 
+                    b.HasIndex("Reference");
+
                     b.HasIndex("TransferId");
 
                     b.HasIndex("VariantId", "CreatedAt");
@@ -920,11 +942,18 @@ namespace Storefront.Api.Data.Migrations
 
             modelBuilder.Entity("Storefront.Api.Data.OrderEvent", b =>
                 {
+                    b.HasOne("Storefront.Api.Data.AppUser", "By")
+                        .WithMany()
+                        .HasForeignKey("ById")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Storefront.Api.Data.Order", "Order")
                         .WithMany("Events")
                         .HasForeignKey("OrderId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("By");
 
                     b.Navigation("Order");
                 });
