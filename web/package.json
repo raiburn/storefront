@@ -12,6 +12,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@stripe/react-stripe-js": "^8.0.0",
+    "@stripe/stripe-js": "^10.5.0",
     "@stylhero/ui": "^0.8.0",
     "lucide-react": "^1.88.0",
     "react": "^19.3.1",

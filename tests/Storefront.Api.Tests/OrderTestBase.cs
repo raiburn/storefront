@@ -84,10 +84,14 @@ public abstract class OrderTestBase(ApiFactory api) : IAsyncLifetime
     protected static object Address(string fullName = "Ana López") =>
         new { fullName, line1 = "Calle Rosales 12", line2 = (string?)null, city = "Hermosillo", state = "Sonora", postalCode = "83000", country = "Mexico", phone = "+52 662 000 0000" };
 
-    protected static object Card(string number = FakePaymentGateway.ApprovedCard) => new { number, expMonth = 12, expYear = DateTime.UtcNow.Year + 2, cvc = "123" };
+/// <summary>How the page pays: a payment method id from Stripe.js (here one of Stripe's test ids).</summary>
+    protected static object Pay(string paymentMethodId = FakePaymentGateway.Visa) => new { paymentMethodId };
 
     protected sealed class Customer(HttpClient client, string token)
     {
+        /// <summary>The same signed-in customer, talking to another server (a factory with different settings).</summary>
+        public Customer On(HttpClient other) => new(other, token);
+
         public async Task<HttpResponseMessage> Send(HttpMethod method, string url, object? body = null, string? key = null)
         {
             var req = new HttpRequestMessage(method, url) { Content = body is null ? null : JsonContent.Create(body) };
@@ -101,8 +105,8 @@ public abstract class OrderTestBase(ApiFactory api) : IAsyncLifetime
 
         public async Task<CheckoutQuoteDto> Quote() => (await (await Send(HttpMethod.Get, "/api/checkout/quote")).Content.ReadFromJsonAsync<CheckoutQuoteDto>(Json))!;
 
-        public Task<HttpResponseMessage> Place(decimal expectedTotal, object? card = null, object? address = null, string? key = null) =>
-            Send(HttpMethod.Post, "/api/orders", new { address = address ?? Address(), payment = card ?? Card(), expectedTotal }, key ?? Guid.NewGuid().ToString());
+        public Task<HttpResponseMessage> Place(decimal expectedTotal, object? payment = null, object? address = null, string? key = null) =>
+            Send(HttpMethod.Post, "/api/orders", new { address = address ?? Address(), payment = payment ?? Pay(), expectedTotal }, key ?? Guid.NewGuid().ToString());
 
         public async Task<OrderDto> PlaceOk(decimal expectedTotal, string? key = null)
         {

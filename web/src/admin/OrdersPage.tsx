@@ -143,6 +143,11 @@ export function AdminOrderPage() {
                 <SummaryRow label="Customer" value={data.customerEmail} />
                 <SummaryRow label="Almacén" value={data.warehouse} />
                 {data.paymentId && <SummaryRow label="Payment" value={data.paymentId} />}
+                {data.paymentUrl && (
+                  <Link href={data.paymentUrl} external>
+                    Open the payment in Stripe
+                  </Link>
+                )}
                 {data.refundId && <SummaryRow label="Refund" value={data.refundId} />}
               </Stack>
             </Card>

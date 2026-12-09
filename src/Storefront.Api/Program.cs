@@ -32,7 +32,18 @@ builder.Services.AddScoped<OrderService>();
 builder.Services.AddOptions<CheckoutOptions>().BindConfiguration(CheckoutOptions.Section);
 // one interface, one implementation picked here: swapping in Stripe is this line plus a new class.
 // Singleton because the fake keeps its charges in memory.
-builder.Services.AddSingleton<IPaymentGateway, FakePaymentGateway>();
+// Payments: the provider comes from configuration. Options are checked at startup (ValidateOnStart), so
+// "Stripe" without keys stops the API at boot. The factory lambda picks the implementation each time one is needed.
+builder.Services.AddOptions<PaymentsOptions>().BindConfiguration(PaymentsOptions.Section).ValidateOnStart();
+builder.Services.AddSingleton<IValidateOptions<PaymentsOptions>, PaymentsOptionsValidator>();
+builder.Services.AddSingleton<FakePaymentGateway>(); // one instance: it remembers its charges in memory
+builder.Services.AddHttpClient<StripePaymentGateway>((sp, http) =>
+    http.Timeout = TimeSpan.FromSeconds(sp.GetRequiredService<IOptions<PaymentsOptions>>().Value.Stripe.TimeoutSeconds));
+builder.Services.AddTransient<IPaymentGateway>(sp => sp.GetRequiredService<IOptions<PaymentsOptions>>().Value.Provider switch
+{
+    PaymentProvider.Stripe => sp.GetRequiredService<StripePaymentGateway>(),
+    _ => sp.GetRequiredService<FakePaymentGateway>(),
+});
 
 // Accounts: Identity stores users and roles in SQL Server and does password hashing and lockout.
 // AddIdentityCore (not AddIdentity) because we don't want Identity's cookie sign-in; we issue JWTs.

@@ -14,6 +14,21 @@ public class OrderException(int status, string message, IDictionary<string, stri
     : AppException(status, message, errors);
 
 /// <summary>
+/// The bank wants 3-D Secure. A 402 like a decline (nothing was kept), plus what the page needs to show the
+/// challenge; afterwards it places the order again with the PaymentIntentId.
+/// </summary>
+public class PaymentActionRequiredException(string paymentIntentId, string clientSecret)
+    : OrderException(StatusCodes.Status402PaymentRequired, "Your bank needs you to confirm this payment.")
+{
+    public override IReadOnlyDictionary<string, object?> Extensions => new Dictionary<string, object?>
+    {
+        ["requiresAction"] = true,
+        ["paymentIntentId"] = paymentIntentId,
+        ["clientSecret"] = clientSecret,
+    };
+}
+
+/// <summary>
 /// Turns a customer's cart into a paid order (reserving its stock in the fulfillment almacén), lists their
 /// orders and cancels one that hasn't shipped. Admins list everyone's orders, ship them and cancel for the store.
 /// </summary>
@@ -121,13 +136,24 @@ public class OrderService(StoreDbContext db, CartService carts, IPaymentGateway 
                     return;
                 }
 
-                // 3. charge. Declined: throwing rolls back the reservation and the order.
-                var card = new PaymentCard(req.Payment.Number, req.Payment.ExpMonth, req.Payment.ExpYear, req.Payment.Cvc);
-                var charge = await payments.ChargeAsync(
-                    new ChargeRequest(order.Total, order.Currency, card, $"{userId}:{key}:{attempt}", $"Storefront order {order.Number}"), ct);
-                if (!charge.Approved) throw new OrderException(StatusCodes.Status402PaymentRequired, charge.DeclineReason ?? "Your card was declined.");
-                chargedId = charge.PaymentId;
-                order.PaymentId = charge.PaymentId;
+                // 3. charge. Declined, 3-D Secure needed or the provider down: throwing rolls back the reservation and the order.
+                PaymentSource source = req.Payment.PaymentIntentId is { } intentId
+                    ? new PaymentSource.Intent(intentId)
+                    : new PaymentSource.Method(req.Payment.PaymentMethodId!);
+                // the key names the step, so "create" and the later "confirm" of a 3-D Secure payment never share one
+                var step = source is PaymentSource.Intent ? "confirm" : "charge";
+                var charge = await payments.ChargeAsync(new ChargeRequest(order.Total, order.Currency, source,
+                    $"{userId}:{key}:{attempt}:{step}", $"Storefront order {order.Number}", userId), ct);
+                switch (charge)
+                {
+                    case ChargeResult.Approved approved:
+                        chargedId = order.PaymentId = approved.PaymentId;
+                        break;
+                    case ChargeResult.Declined declined:
+                        throw new OrderException(StatusCodes.Status402PaymentRequired, declined.Reason);
+                    case ChargeResult.NeedsAction action:
+                        throw new PaymentActionRequiredException(action.PaymentIntentId, action.ClientSecret);
+                }
 
                 // 4. empty the cart, save, commit
                 await db.CartItems.Where(i => i.Cart.UserId == userId).ExecuteDeleteAsync(ct);
@@ -203,7 +229,8 @@ public class OrderService(StoreDbContext db, CartService carts, IPaymentGateway 
     public async Task<AdminOrderDto> AdminGetAsync(string number, CancellationToken ct)
     {
         var o = await LoadAsync(number, ownerId: null, ct);
-        return new AdminOrderDto(ToDto(o), o.User.Email!, o.Warehouse.Code, o.PaymentId, o.RefundId, CanShip: o.Status == OrderStatus.Paid);
+        return new AdminOrderDto(ToDto(o), o.User.Email!, o.Warehouse.Code, o.PaymentId,
+            o.PaymentId is null ? null : payments.DashboardUrl(o.PaymentId), o.RefundId, CanShip: o.Status == OrderStatus.Paid);
     }
 
     /// <summary>

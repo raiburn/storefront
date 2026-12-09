@@ -2,7 +2,9 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Storefront.Api.Catalog;
 using Storefront.Api.Common;
+using Microsoft.Extensions.Options;
 using Storefront.Api.Orders;
+using Storefront.Api.Payments;
 
 namespace Storefront.Api.Controllers;
 
@@ -10,8 +12,17 @@ namespace Storefront.Api.Controllers;
 [ApiController]
 [Route("api/checkout")]
 [Authorize]
-public class CheckoutController(OrderService orders) : ControllerBase
+public class CheckoutController(OrderService orders, IOptions<PaymentsOptions> payments) : ControllerBase
 {
+    /// <summary>Which payment form to show. Public: it holds only the publishable key, made to be seen by browsers.</summary>
+    [HttpGet("payment-config")]
+    [AllowAnonymous]
+    public PaymentConfigDto PaymentConfig() => payments.Value switch
+    {
+        { Provider: PaymentProvider.Stripe, Stripe: var s } => new PaymentConfigDto("stripe", s.PublishableKey, s.IsTestMode),
+        _ => new PaymentConfigDto("fake", null, TestMode: true),
+    };
+
     [HttpGet("quote")]
     public Task<CheckoutQuoteDto> Quote(CancellationToken ct) => orders.QuoteAsync(User.Id(), ct);
 }

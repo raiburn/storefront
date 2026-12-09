@@ -1,5 +1,5 @@
 // Types mirror src/Storefront.Api/Orders/OrderDtos.cs.
-import { apiFetch } from "../auth/session";
+import { apiFetch, HttpError } from "../auth/session";
 import type { Cart } from "../cart/api";
 
 export type CheckoutQuote = {
@@ -23,7 +23,20 @@ export type Address = {
   phone: string;
 };
 
-export type CardInput = { number: string; expMonth: number; expYear: number; cvc: string };
+/** How the order is paid: a payment method Stripe.js made from the card, or (after 3-D Secure) the payment that waited. Never card numbers. */
+export type PaymentInput = { paymentMethodId: string } | { paymentIntentId: string };
+
+/** Mirrors PaymentConfigDto: which payment form to show. */
+export type PaymentConfig = { provider: "fake" | "stripe"; publishableKey: string | null; testMode: boolean };
+
+/** What a 402 carries when the bank wants 3-D Secure (PaymentActionRequiredException). */
+export type ActionNeeded = { paymentIntentId: string; clientSecret: string };
+
+export function actionNeeded(e: unknown): ActionNeeded | null {
+  if (!(e instanceof HttpError) || e.status !== 402) return null;
+  const body = e.body as { requiresAction?: boolean; paymentIntentId?: string; clientSecret?: string } | undefined;
+  return body?.requiresAction && body.paymentIntentId && body.clientSecret ? { paymentIntentId: body.paymentIntentId, clientSecret: body.clientSecret } : null;
+}
 
 export type OrderStatus = "paid" | "shipped" | "cancelled";
 
@@ -53,7 +66,7 @@ export type OrderSummary = { number: string; status: OrderStatus; placedAt: stri
 export type AdminOrderSummary = OrderSummary & { customerEmail: string };
 
 /** Mirrors AdminOrderDto: the customer's view of the order, plus what only the store sees. */
-export type AdminOrder = { order: Order; customerEmail: string; warehouse: string; paymentId: string | null; refundId: string | null; canShip: boolean };
+export type AdminOrder = { order: Order; customerEmail: string; warehouse: string; paymentId: string | null; paymentUrl: string | null; refundId: string | null; canShip: boolean };
 
 export const orderStatuses: OrderStatus[] = ["paid", "shipped", "cancelled"];
 
@@ -64,21 +77,12 @@ export const statusTone = { paid: "info", shipped: "success", cancelled: "neutra
 export const formatDate = (iso: string) => new Date(iso).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
 export const formatDateTime = (iso: string) => new Date(iso).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
 
-/** "12/28" → { month: 12, year: 2028 }, or null. */
-export function parseExpiry(text: string): { month: number; year: number } | null {
-  const m = /^\s*(\d{1,2})\s*\/\s*(\d{2}|\d{4})\s*$/.exec(text);
-  if (!m) return null;
-  const month = Number(m[1]);
-  const year = m[2].length === 2 ? 2000 + Number(m[2]) : Number(m[2]);
-  return month >= 1 && month <= 12 ? { month, year } : null;
-}
-
 export const ordersApi = {
   /**
    * The key makes the request safe to repeat: the API returns the same order for the same key and charges once.
    * Make a new key per attempt the API has answered, keep it when the request may not have arrived.
    */
-  place: (key: string, body: { address: Address; payment: CardInput; expectedTotal: number }) =>
+  place: (key: string, body: { address: Address; payment: PaymentInput; expectedTotal: number }) =>
     apiFetch<Order>("/api/orders", { method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify(body) }),
   cancel: (number: string) => apiFetch<Order>(`/api/orders/${encodeURIComponent(number)}/cancel`, { method: "POST" }),
 };
