@@ -51,7 +51,7 @@ public class CartService(StoreDbContext db, TimeProvider clock)
         var id = await FindIdAsync(owner, ct) ?? throw NotInCart(sku);
         var line = await db.CartItems.Include(i => i.Variant).ThenInclude(v => v.Product)
             .SingleOrDefaultAsync(i => i.CartId == id && i.Variant.Sku == sku.Trim(), ct) ?? throw NotInCart(sku);
-        if (!line.Variant.Product.IsActive) throw Conflict($"{line.Variant.Sku} isn't sold any more. Remove it from the cart.");
+        if (!line.Variant.IsActive || !line.Variant.Product.IsActive) throw Conflict($"{line.Variant.Sku} isn't sold any more. Remove it from the cart.");
 
         // lowering is always allowed (it helps fix a line with too little stock); raising needs the units
         if (quantity > line.Quantity)
@@ -107,7 +107,7 @@ public class CartService(StoreDbContext db, TimeProvider clock)
                 var (mine, _) = await FindOrCreateAsync(new CartOwner(userId, null), ct);
                 foreach (var g in guest.Items)
                 {
-                    if (!g.Variant.Product.IsActive)
+                    if (!g.Variant.IsActive || !g.Variant.Product.IsActive)
                     {
                         notes.Add($"{g.Variant.Sku} isn't sold any more, so it wasn't kept.");
                         continue;
@@ -155,7 +155,7 @@ public class CartService(StoreDbContext db, TimeProvider clock)
                 i.Variant.Price,
                 i.Quantity,
                 i.UnitPriceWhenAdded,
-                Active = i.Variant.Product.IsActive,
+                Active = i.Variant.IsActive && i.Variant.Product.IsActive, // a retired variant or product
                 // the same rule as the catalog: only the almacén that ships online orders counts
                 Available = i.Variant.Inventory.Where(l => l.Warehouse.IsFulfillment).Sum(l => l.OnHand - l.Reserved),
             })
@@ -188,12 +188,12 @@ public class CartService(StoreDbContext db, TimeProvider clock)
 
     private record Sellable(int Id, string Sku, decimal Price, int Available);
 
-    /// <summary>An active product's variant with its price and available units, or null.</summary>
+    /// <summary>An active variant of an active product, with its price and available units, or null.</summary>
     private Task<Sellable?> SellableAsync(string sku, CancellationToken ct)
     {
         var trimmed = sku.Trim();
         return db.ProductVariants
-            .Where(v => v.Sku == trimmed && v.Product.IsActive)
+            .Where(v => v.Sku == trimmed && v.IsActive && v.Product.IsActive)
             .Select(v => new Sellable(v.Id, v.Sku, v.Price, v.Inventory.Where(l => l.Warehouse.IsFulfillment).Sum(l => l.OnHand - l.Reserved)))
             .SingleOrDefaultAsync(ct);
     }

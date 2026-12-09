@@ -19,8 +19,13 @@ public class Product
     public int CategoryId { get; set; }
     public Category Category { get; set; } = null!;
     public string? ImageUrl { get; set; }
+    /// <summary>Only active products show in the shop. Admin-created ones start inactive; nothing is ever deleted.</summary>
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    /// <summary>Last admin edit; null until the first one.</summary>
+    public DateTime? UpdatedAt { get; set; }
+    /// <summary>Sent to the admin page as its "version" and back on save, so a stale edit fails instead of overwriting.</summary>
+    public byte[] RowVersion { get; set; } = [];
     public List<ProductVariant> Variants { get; set; } = [];
 }
 
@@ -35,5 +40,9 @@ public class ProductVariant
     /// <summary>Shown to the customer, e.g. "M / Brown".</summary>
     public required string Name { get; set; }
     public decimal Price { get; set; }
+    /// <summary>A retired variant: not shown or sold, kept for the ledger and past orders.</summary>
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public byte[] RowVersion { get; set; } = [];
     public List<InventoryLevel> Inventory { get; set; } = [];
 }

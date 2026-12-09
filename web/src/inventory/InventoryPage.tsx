@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { useSearchParams } from "react-router";
 import {
   Alert,
   Badge,
@@ -70,8 +71,10 @@ type DrawerTarget = { warehouse: string; sku: string; reorderPoint: number | nul
 
 function StockPanel({ warehouses, changes, onChanged }: { warehouses: Warehouse[]; changes: number; onChanged: () => void }) {
   const [warehouse, setWarehouse] = useState("");
-  const [search, setSearch] = useState("");
-  const [term, setTerm] = useState("");
+  // /admin/inventory?sku=JKT-CNV-M-BRN (linked from the product editor) starts filtered to that SKU
+  const [initialSku] = useSearchParams();
+  const [search, setSearch] = useState(() => initialSku.get("sku") ?? "");
+  const [term, setTerm] = useState(search);
   const [lowStock, setLowStock] = useState(false);
   const [page, setPage] = useState(1);
   const [drawer, setDrawer] = useState<DrawerTarget | null>(null);
