@@ -1,9 +1,10 @@
 import { forwardRef, type AnchorHTMLAttributes } from "react";
 import { BrowserRouter, Link as RouterLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from "react-router";
 import { AppBar, Button, Container, CountBadge, IconButton, LinkProvider, Menu, SkipLink, Spinner, Stack, ToastProvider } from "@stylhero/ui";
-import { ChevronDown, LogOut, Package, Receipt, Shield, ShoppingCart } from "lucide-react";
+import { ChevronDown, ClipboardList, LogOut, Package, Receipt, Shield, ShoppingCart } from "lucide-react";
 import { AuthProvider, useAuth } from "./auth/AuthProvider";
 import { RegisterPage, SignInPage } from "./auth/AuthPages";
+import { AdminOrderPage, AdminOrdersPage } from "./admin/OrdersPage";
 import { UsersPage } from "./admin/UsersPage";
 import { InventoryPage } from "./inventory/InventoryPage";
 import { CartPage } from "./cart/CartPage";
@@ -40,6 +41,7 @@ function AccountActions() {
         { label: "Orders", icon: <Receipt size={16} aria-hidden />, onSelect: () => navigate("/orders") },
         ...(isAdmin
           ? [
+              { label: "Admin: orders", icon: <ClipboardList size={16} aria-hidden />, onSelect: () => navigate("/admin/orders") },
               { label: "Admin: inventory", icon: <Package size={16} aria-hidden />, onSelect: () => navigate("/admin/inventory") },
               { label: "Admin: users", icon: <Shield size={16} aria-hidden />, onSelect: () => navigate("/admin/users") },
             ]
@@ -115,6 +117,8 @@ export function AppRoutes() {
           <Route path="orders/:number" element={<OrderPage />} />
         </Route>
         <Route element={<RequireAdmin />}>
+          <Route path="admin/orders" element={<AdminOrdersPage />} />
+          <Route path="admin/orders/:number" element={<AdminOrderPage />} />
           <Route path="admin/users" element={<UsersPage />} />
           <Route path="admin/inventory" element={<InventoryPage />} />
         </Route>

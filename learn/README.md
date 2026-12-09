@@ -8,3 +8,4 @@ Each lesson explains the C# and .NET used by one feature, pointing at the real f
 4. [Almacén](04-almacen.md): enums as text, constraints, rowversion concurrency, data migrations, switch expressions, exception filters, expression trees (parts 1–3).
 5. [Cart](05-cart.md): composite keys, Guid keys, filtered unique indexes, safe interpolated SQL, pattern matching, `with`, record equality, bulk deletes (parts 1–3).
 6. [Checkout and orders](06-checkout.md): sequences, complex types, conditional updates for races, idempotency keys, compensating refunds, interfaces and DI lifetimes, `ConcurrentDictionary`, 201/402 (parts 1–3).
+7. [Admin orders](07-admin-orders.md): nullable columns on live tables, multi-column check constraints, 401 vs 403, composing `IQueryable`, two-column `ExecuteUpdate`, concurrency between two actors, optional bodies, fakes that keep the real thing's guarantees (parts 1–3).

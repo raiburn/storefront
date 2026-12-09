@@ -29,6 +29,8 @@ public class StoreDbContext(DbContextOptions<StoreDbContext> options) : Identity
     /// <summary>Order numbers come from this sequence: unique and never reused, even if an insert rolls back.</summary>
     public const string OrderNumberSequence = "OrderNumbers";
     public const int FirstOrderNumber = 100001;
+    public const int MaxCarrierLength = 50;
+    public const int MaxTrackingNumberLength = 100;
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -111,6 +113,8 @@ public class StoreDbContext(DbContextOptions<StoreDbContext> options) : Identity
             e.HasIndex(m => new { m.WarehouseId, m.CreatedAt });
             e.HasIndex(m => new { m.VariantId, m.CreatedAt });
             e.HasIndex(m => m.TransferId);
+            // "every movement for order SF-100001"
+            e.HasIndex(m => m.Reference);
             // the ledger is history: an almacén, variant or user with movements can't be deleted
             e.HasOne(m => m.Warehouse).WithMany().HasForeignKey(m => m.WarehouseId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(m => m.Variant).WithMany().HasForeignKey(m => m.VariantId).OnDelete(DeleteBehavior.Restrict);
@@ -153,11 +157,15 @@ public class StoreDbContext(DbContextOptions<StoreDbContext> options) : Identity
             e.Property(o => o.Total).HasPrecision(10, 2);
             e.Property(o => o.PaymentId).HasMaxLength(100);
             e.Property(o => o.RefundId).HasMaxLength(100);
+            e.Property(o => o.Carrier).HasMaxLength(MaxCarrierLength);
+            e.Property(o => o.TrackingNumber).HasMaxLength(MaxTrackingNumberLength);
             e.Property(o => o.IdempotencyKey).HasMaxLength(64);
             e.Property(o => o.RowVersion).IsRowVersion();
             // the same key twice from one customer is the same order: the database says so, not just the code
             e.HasIndex(o => new { o.UserId, o.IdempotencyKey }).IsUnique();
             e.HasIndex(o => new { o.UserId, o.PlacedAt });
+            // the admin list: "all paid orders, newest first"
+            e.HasIndex(o => new { o.Status, o.PlacedAt });
             e.ComplexProperty(o => o.Address, a =>
             {
                 a.Property(x => x.FullName).HasMaxLength(100);
@@ -175,6 +183,9 @@ public class StoreDbContext(DbContextOptions<StoreDbContext> options) : Identity
             e.ToTable(t =>
             {
                 t.HasCheckConstraint("CK_Orders_Amounts", "[Subtotal] >= 0 AND [ShippingCost] >= 0 AND [Total] = [Subtotal] + [ShippingCost]");
+                // a shipped order always has a ship date, and only a shipped one does
+                t.HasCheckConstraint("CK_Orders_ShippedAt",
+                    "([Status] = 'Shipped' AND [ShippedAt] IS NOT NULL) OR ([Status] <> 'Shipped' AND [ShippedAt] IS NULL)");
             });
         });
 
@@ -202,6 +213,8 @@ public class StoreDbContext(DbContextOptions<StoreDbContext> options) : Identity
             e.Property(ev => ev.Note).HasMaxLength(200);
             e.HasIndex(ev => new { ev.OrderId, ev.At });
             e.HasOne(ev => ev.Order).WithMany(o => o.Events).HasForeignKey(ev => ev.OrderId).OnDelete(DeleteBehavior.Cascade);
+            // events are history: an admin who changed orders can't be deleted
+            e.HasOne(ev => ev.By).WithMany().HasForeignKey(ev => ev.ById).OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

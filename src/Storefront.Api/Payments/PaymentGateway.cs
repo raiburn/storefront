@@ -29,14 +29,16 @@ public interface IPaymentGateway
 }
 
 /// <summary>
-/// A pretend provider with Stripe's test card numbers. Keeps its charges in memory (a singleton), which is
-/// fine for a fake: a real provider is the one that remembers.
+/// A pretend provider with Stripe's test card numbers. Keeps its charges in memory (a singleton), so it forgets
+/// them when the API restarts. A real provider remembers every charge, so a refund for a charge this fake made
+/// before a restart (any "fake_ch_" id) still succeeds, as it would with Stripe.
 /// </summary>
 public class FakePaymentGateway(TimeProvider clock) : IPaymentGateway
 {
     public const string ApprovedCard = "4242424242424242";
     public const string DeclinedCard = "4000000000000002";
     public const string InsufficientFundsCard = "4000000000009995";
+    public const string ChargePrefix = "fake_ch_";
 
     public record Charge(string Id, decimal Amount, string Currency, string Last4, string IdempotencyKey);
 
@@ -54,7 +56,8 @@ public class FakePaymentGateway(TimeProvider clock) : IPaymentGateway
 
     public Task<string> RefundAsync(string paymentId, CancellationToken ct)
     {
-        if (!_charges.ContainsKey(paymentId)) throw new InvalidOperationException($"No charge {paymentId}.");
+        if (!_charges.ContainsKey(paymentId) && !paymentId.StartsWith(ChargePrefix, StringComparison.Ordinal))
+            throw new InvalidOperationException($"No charge {paymentId}.");
         return Task.FromResult(_refunds.GetOrAdd(paymentId, _ => "fake_re_" + Guid.NewGuid().ToString("N")[..16]));
     }
 
@@ -69,7 +72,7 @@ public class FakePaymentGateway(TimeProvider clock) : IPaymentGateway
         switch (number)
         {
             case ApprovedCard:
-                var charge = new Charge("fake_ch_" + Guid.NewGuid().ToString("N")[..16], request.Amount, request.Currency, number[^4..], request.IdempotencyKey);
+                var charge = new Charge(ChargePrefix + Guid.NewGuid().ToString("N")[..16], request.Amount, request.Currency, number[^4..], request.IdempotencyKey);
                 _charges[charge.Id] = charge;
                 return ChargeResult.Ok(charge.Id);
             case DeclinedCard:

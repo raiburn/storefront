@@ -11,6 +11,7 @@ A full stack online store: an **ASP.NET Core** Web API on **SQL Server** with **
 - **Almacén (inventory)**: several warehouses with one that ships online orders; stock per variant per almacén (on hand, reserved, available, reorder point); receipts, issues, physical-count adjustments and transfers, each written to an insert-only ledger with the admin who did it. Optimistic concurrency (`rowversion`) so two people can't oversell the same units; lost races get a 409, never a wrong number.
 - **Cart**: guest carts (HttpOnly cookie) and customer carts in SQL Server; signing in merges the guest cart into the account in one transaction, capping lines at 10 and at stock. Every read re-checks today's price and stock and flags lines that are discontinued, sold out or short; the subtotal is decimal math on the server.
 - **Checkout and orders**: signed-in customers place an order with a shipping address and a card (a fake payment gateway behind an interface, with Stripe's test numbers). One transaction reserves stock in the shipping almacén with conditional updates (two shoppers can't get the last unit), saves the order with a copy of what was bought, charges and empties the cart; any failure undoes it all and refunds. Idempotency keys make retries safe. Order numbers (`SF-100001`) come from a SQL Server sequence. Customers see their order history and can cancel an unshipped order, which releases the stock and refunds. Flat $5 shipping, free from $75.
+- **Admin orders**: admins list every customer's orders (filter by status, search by number or email) and ship one: in one transaction each line's reservation becomes an `Issue` movement in the ledger (on hand and reserved drop together, with the order number as reference and the admin as author), with optional carrier and tracking shown to the customer. The store can cancel a paid order with a reason. A customer cancelling while an admin ships can't both win: the order's `rowversion` makes one a 409, and the stock stays consistent.
 - **Storefront (web/)**: React + TypeScript + Vite with the [Stylhero](https://github.com/raiburn/stylhero) design system: catalog with search, filters, sorting and paging, product pages with a variant picker and add to cart, a cart page, checkout, order history and order detail with cancel, sign in, create account, an admin users screen, and an admin inventory screen (stock with low-stock filter, almacenes, movement ledger, a movement drawer and a transfer dialog), with React Router. Vitest + Testing Library tests.
 - **AWS Lambda ready**: the same app runs as a Lambda behind API Gateway (`AddAWSLambdaHosting`), with a SAM template in `deploy/aws/`. Not deployed yet; see `references/aws.md`.
 - **CI**: GitHub Actions builds with warnings as errors, runs the API and web tests, and fails if the model changed without a migration.
@@ -21,7 +22,8 @@ A full stack online store: an **ASP.NET Core** Web API on **SQL Server** with **
 - [x] Almacén: warehouses, stock per warehouse, movements and transfers
 - [x] Cart (guest and signed in)
 - [x] Checkout and orders, with stock reserved in a transaction
-- [ ] Admin: products, variants, stock and orders
+- [x] Admin: orders (list, ship with the stock issued in the ledger, cancel for the store)
+- [ ] Admin: products and variants
 - [x] Storefront screens for cart, checkout and order history
 - [ ] Deploy to AWS (Lambda + API Gateway, RDS SQL Server, S3 + CloudFront)
 
@@ -77,7 +79,7 @@ cd web && npm test          # Vitest
 | PUT | `/api/inventory/reorder-point` | Admin: `{ warehouse, sku, reorderPoint }` → 204 |
 | POST | `/api/inventory/movements` | Admin: `{ warehouse, sku, type: receipt \| issue \| adjustment, quantity \| countedQuantity, reason, reference? }` → 201; 409 if not enough available |
 | POST | `/api/inventory/transfers` | Admin: `{ from, to, sku, quantity, reason }` → 201 with both sides |
-| GET | `/api/inventory/movements` | Admin: the ledger, newest first: `warehouse`, `sku`, `page`, `pageSize` |
+| GET | `/api/inventory/movements` | Admin: the ledger, newest first: `warehouse`, `sku`, `reference` (e.g. an order number), `page`, `pageSize` |
 | GET | `/api/cart` | The shopper's cart (guest cookie or token) |
 | POST | `/api/cart/items` | `{ sku, quantity }`: add, or add to the existing line; 409 if over 10 or over stock |
 | PUT | `/api/cart/items/{sku}` | `{ quantity }`; 0 removes |
@@ -86,6 +88,10 @@ cd web && npm test          # Vitest
 | POST | `/api/orders` | Signed in, `Idempotency-Key` header: `{ address, payment, expectedTotal }` → 201 (200 for a repeated key); 402 declined, 409 empty cart / problems / total changed / sold out |
 | GET | `/api/orders` · `/api/orders/{number}` | Signed in: your orders, newest first · one order with lines, address and timeline (404 if not yours) |
 | POST | `/api/orders/{number}/cancel` | Signed in: cancel a paid order; releases stock and refunds; 409 otherwise |
+| GET | `/api/admin/orders` | Admin: every customer's orders, newest first; `?status=` and `?q=` (order number or email), paged |
+| GET | `/api/admin/orders/{number}` | Admin: the order plus customer, almacén, payment and refund ids |
+| POST | `/api/admin/orders/{number}/ship` | Admin, optional `{ carrier, trackingNumber }`: reservation → `Issue` movement per line; 409 if not paid or the reservation is gone |
+| POST | `/api/admin/orders/{number}/cancel` | Admin, `{ reason }`: release, refund, reason on the timeline; 409 if not paid |
 | GET | `/health` | Health check |
 
 ## How work is organized

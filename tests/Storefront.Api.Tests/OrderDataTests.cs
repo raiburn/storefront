@@ -109,4 +109,37 @@ public partial class OrderDataTests(ApiFactory api)
         var city = await db.Database.SqlQuery<string>($"SELECT Address_City AS Value FROM Orders WHERE Id = {order.Id}").SingleAsync();
         Assert.Equal("Hermosillo", city);
     });
+
+    [Theory]
+    [InlineData(OrderStatus.Shipped, false)] // shipped without a date
+    [InlineData(OrderStatus.Paid, true)]     // a date on an order that hasn't shipped
+    public async Task Shipped_at_is_set_exactly_when_the_order_is_shipped(OrderStatus status, bool withDate) => await api.RolledBack(async db =>
+    {
+        var order = await NewOrder(db);
+        order.Status = status;
+        order.ShippedAt = withDate ? DateTime.UtcNow : null;
+        db.Orders.Add(order);
+
+        var ex = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        Assert.Contains("CK_Orders_ShippedAt", ex.InnerException!.Message);
+    });
+
+    [Fact]
+    public async Task A_shipped_order_keeps_its_carrier_tracking_and_who_shipped_it() => await api.RolledBack(async db =>
+    {
+        var order = await NewOrder(db);
+        var adminId = order.UserId;
+        order.Status = OrderStatus.Shipped;
+        order.ShippedAt = DateTime.UtcNow;
+        order.Carrier = "DHL";
+        order.TrackingNumber = "JD0146000033";
+        order.Events.Add(new OrderEvent { Status = OrderStatus.Shipped, ById = adminId, Note = "Shipped." });
+        db.Orders.Add(order);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var saved = await db.Orders.Include(o => o.Events).SingleAsync(o => o.Id == order.Id);
+        Assert.Equal(("DHL", "JD0146000033"), (saved.Carrier, saved.TrackingNumber));
+        Assert.Equal(adminId, saved.Events.Single().ById);
+    });
 }

@@ -87,6 +87,8 @@ public class MovementQuery
 {
     public string? Warehouse { get; set; }
     public string? Sku { get; set; }
+    /// <summary>Exact match, e.g. an order number: "SF-100001".</summary>
+    public string? Reference { get; set; }
     public int Page { get; set; } = 1;
     public int PageSize { get; set; } = 50;
 }
