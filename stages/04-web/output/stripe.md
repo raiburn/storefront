@@ -22,7 +22,7 @@ Spec: `../01-spec/output/stripe.md`. API: `../03-api/output/stripe.md`. Next sta
 3. Placed again and chose **Approve**: order SF-100055 was Paid, with 1 reserved.
 4. Cancelled the test order: Cancelled, refund id recorded, stock released.
 
-**Not checked yet:** the real Stripe Payment Element and 3-D Secure in test mode. That needs Oscar's test keys; the steps are in the ship note.
+**Checked in real Stripe test mode** (2026-12-09; see the ship note). That check found that Stripe.js "endive" rejects `paymentMethodTypes`, so the form now uses `allowedPaymentMethodTypes`. `<Elements>` swallowed the error and showed the skeleton forever, so the `PaymentElement` now has an `onLoadError` that shows a message.
 
 ## Stylhero
 No gaps found. `ChoiceCard`, `FieldSet`, `Dialog` and `Link external` covered it. A Stripe `appearance` preset in Stylhero would save every app from reading the CSS variables by hand.

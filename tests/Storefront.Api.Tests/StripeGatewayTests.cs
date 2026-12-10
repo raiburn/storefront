@@ -50,7 +50,9 @@ public class StripeGatewayTests(StripeMock mock) : IClassFixture<StripeMock>
         Assert.Equal("pm_card_visa", create.Form["payment_method"]);
         Assert.Equal("true", create.Form["confirm"]);
         Assert.Equal("manual", create.Form["confirmation_method"]);
-        Assert.Equal("never", create.Form["automatic_payment_methods[allow_redirects]"]);
+        // real Stripe rejects automatic_payment_methods next to confirmation_method=manual; stripe-mock doesn't, so we check
+        Assert.DoesNotContain(create.Form.Keys, k => k.StartsWith("automatic_payment_methods", StringComparison.Ordinal));
+        Assert.Equal("card", create.Form["allowed_payment_method_types[0]"]);
         Assert.Equal("ana", create.Form["metadata[customer]"]);
     }
 

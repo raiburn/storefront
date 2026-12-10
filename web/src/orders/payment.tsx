@@ -79,7 +79,7 @@ function StripeFields({ publishableKey, config, amount, currency, onReady }: Pro
       amount: Math.round(amount * 100),
       currency: currency.toLowerCase(),
       paymentMethodCreation: "manual",
-      paymentMethodTypes: ["card"],
+      allowedPaymentMethodTypes: ["card"], // Stripe.js "endive" rejects paymentMethodTypes and the Elements provider swallows the error
       appearance: appearance(),
       fonts: [{ cssSrc: "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600&display=swap" }],
     }),
@@ -98,6 +98,7 @@ function StripeForm({ testMode, onReady }: { testMode: boolean; onReady: Props["
   const stripe = useStripe();
   const elements = useElements();
   const [shown, setShown] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!stripe || !elements) return;
@@ -124,8 +125,15 @@ function StripeForm({ testMode, onReady }: { testMode: boolean; onReady: Props["
           future date and any CVC.
         </Alert>
       )}
-      {!shown && <Skeleton variant="rect" height={120} />}
-      <PaymentElement onReady={() => setShown(true)} />
+      {loadError && <Alert tone="danger">The card form couldn&apos;t load: {loadError}</Alert>}
+      {!shown && !loadError && <Skeleton variant="rect" height={120} />}
+      <PaymentElement
+        onReady={() => setShown(true)}
+        onLoadError={({ error }) => {
+          console.error("Stripe Payment Element failed to load", error);
+          setLoadError(error.message ?? "unknown error");
+        }}
+      />
     </Stack>
   );
 }

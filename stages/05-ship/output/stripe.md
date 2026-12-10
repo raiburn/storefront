@@ -20,7 +20,18 @@
    - `4000 0000 0000 0002`: "Your card was declined."
 4. Cancel the paid order: the refund shows in Stripe.
 
+### Result: 2026-12-09, all passed (after three fixes)
+- `4242`: SF-100058 paid. The admin link opened the payment in the dashboard (USD 129.00, succeeded, `metadata.customer` set).
+- `4000 0027 6000 3184`: Stripe's 3DS2 test page opened. **Fail** showed Stripe's message and created no order. Retried and **Complete**: SF-100061 paid.
+- `4000 0000 0000 0002`: "Your card was declined." No order was created, and stock is unchanged (7 left after the two paid orders).
+- SF-100058 cancelled: refund `re_…` recorded on the order, and the payment shows as refunded in Stripe.
+- No orders came from the failed attempts. Order numbers have gaps (the SQL sequence isn't rolled back), which is expected.
+
+Fixes it took (all API-version drift that stripe-mock couldn't see):
+1. Stripe.js "endive" rejects `paymentMethodTypes`, so the form uses `allowedPaymentMethodTypes`. `onLoadError` now shows a message instead of an endless skeleton.
+2. Real Stripe refuses `automatic_payment_methods` next to `confirmation_method=manual`.
+3. Without it, Stripe wanted a `return_url` for redirect methods. We now send `AllowedPaymentMethodTypes = ["card"]`.
+
 ## Open
-- The manual test-mode check above.
 - Webhooks: with the deploy, for disputes and for the rare card payment that stays `processing`, which is treated as declined for now.
 - Exercise in lesson 09: card brand and last 4 on the order.

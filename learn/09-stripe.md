@@ -142,11 +142,21 @@ Stripe counts USD in cents (`4550` for $45.50), like most payment APIs. `decimal
 
 Three layers in `StripeGatewayTests.cs`:
 
-1. **stripe-mock in Docker**, started by Testcontainers like SQL Server (line 21 waits until it answers 401). It checks every request against Stripe's published API. It's how we found that `payment_method_types` is rejected.
+1. **stripe-mock in Docker**, started by Testcontainers like SQL Server (line 21 waits until it answers 401). It checks every request against Stripe's published API. It is not the real Stripe, though: it accepted `automatic_payment_methods` next to `confirmation_method=manual`, which the real API refuses. Section 10 has the story.
 2. **A recording `DelegatingHandler`** (line 211) sits between the SDK and the network. It writes down every request, so tests can assert `amount=4550`, `confirmation_method=manual` and the `Idempotency-Key` header. It's the C# version of an axios interceptor.
 3. **Canned responses**: a fake `HttpMessageHandler` returns Stripe's JSON for a decline, `requires_action`, a 500. stripe-mock can't produce those, but the real SDK still parses them.
 
 No keys and no network, so CI stays secret-free.
+
+## 10. What only the real Stripe caught
+
+The manual check in test mode found three bugs that 213 green tests missed. All three were API versions moving on:
+
+1. **The card form never appeared.** Stripe.js (version "endive") no longer accepts `paymentMethodTypes` in `elements()`; it was renamed `allowedPaymentMethodTypes`. Stripe.js throws, `<Elements>` swallows the error, and the page shows the loading skeleton forever. The fix is in `web/src/orders/payment.tsx` (the `options` memo). The `PaymentElement` also got an `onLoadError` handler now, so a failure like this shows a message instead of a grey box.
+2. **"You may only specify one of these parameters: automatic_payment_methods, confirmation_method."** stripe-mock didn't check this rule; the real API does.
+3. **Without either, Stripe wanted a `return_url`.** It uses every method enabled in the Dashboard, and some of them redirect. The fix names cards outright with `AllowedPaymentMethodTypes = ["card"]` in `StripePaymentGateway.ChargeAsync`. The Stripe.net 53 property has the same rename as Stripe.js, and the old `PaymentMethodTypes` doesn't compile any more.
+
+The lesson: a mock proves the requests have the right *shape*, not that the *combination* is allowed. That's why the spec asked for a manual check with real test keys. In TypeScript terms, the types matched (each field is valid), but a runtime rule across fields didn't.
 
 ## 10. A Promise a dialog settles (web)
 

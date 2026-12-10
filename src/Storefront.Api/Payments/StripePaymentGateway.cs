@@ -46,7 +46,9 @@ public class StripePaymentGateway : IPaymentGateway
                     // "manual": after 3-D Secure the intent waits for our server to confirm it, inside the order's transaction
                     ConfirmationMethod = "manual",
                     UseStripeSdk = true, // the next action, if any, is one Stripe.js can show in our page
-                    AutomaticPaymentMethods = new() { Enabled = true, AllowRedirects = "never" },
+                    // Cards only, named outright: Stripe refuses AutomaticPaymentMethods next to ConfirmationMethod "manual",
+                    // and without either it takes every method in the Dashboard, some of which redirect (and need a return_url).
+                    AllowedPaymentMethodTypes = ["card"],
                     Description = request.Description,
                     Metadata = new() { [CustomerKey] = request.CustomerId },
                 }, Options(request.IdempotencyKey), ct), ct)),
