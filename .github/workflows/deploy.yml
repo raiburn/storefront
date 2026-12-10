@@ -15,7 +15,8 @@ concurrency:
   cancel-in-progress: false # never stop a deploy halfway through its migrations
 jobs:
   deploy:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    # skipped until deploy/azure/setup.sh has stored the Azure ids as repository variables
+    if: vars.AZURE_WEBAPP != '' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     environment:
       name: production

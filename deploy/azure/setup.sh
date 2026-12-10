@@ -83,13 +83,13 @@ if ! az keyvault secret show --vault-name "$VAULT" -n Admin--Password -o none 2>
   put Admin--Password "$ADMIN_PASSWORD"
 fi
 
-say "GitHub: the production environment and the ids the deploy needs (ids, not secrets)"
+say "GitHub: the production environment (OIDC trusts only it) and the ids the deploy needs (ids, not secrets)"
 gh api -X PUT "repos/$REPO/environments/production" --silent \
   -F "deployment_branch_policy[protected_branches]=false" -F "deployment_branch_policy[custom_branch_policies]=true"
 gh api -X POST "repos/$REPO/environments/production/deployment-branch-policies" -f name=main --silent 2>/dev/null || true
 for kv in "AZURE_CLIENT_ID=$APP_ID" "AZURE_TENANT_ID=$TENANT" "AZURE_SUBSCRIPTION_ID=$SUBSCRIPTION" \
           "AZURE_RESOURCE_GROUP=$RG" "AZURE_WEBAPP=$WEBAPP" "AZURE_SQL_SERVER=$SQL" "AZURE_KEYVAULT=$VAULT"; do
-  gh variable set "${kv%%=*}" --env production --repo "$REPO" --body "${kv#*=}"
+  gh variable set "${kv%%=*}" --repo "$REPO" --body "${kv#*=}"
 done
 
 say "Done. The next merge to main deploys to $URL"
