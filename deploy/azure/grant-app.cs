@@ -1,5 +1,6 @@
 #:package Microsoft.Data.SqlClient@6.1.7
 #:package System.Security.Cryptography.Pkcs@10.0.13
+#:property TreatWarningsAsErrors=true
 // A .NET 10 file-based app: `dotnet run grant-app.cs -- "<connection string>" <app name>`, no project needed.
 // CI runs it after the migrations. It gives the web app's managed identity a database user that can read and write
 // rows but not change the schema. Running it again changes nothing.
