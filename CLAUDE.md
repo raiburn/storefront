@@ -26,7 +26,7 @@ Oscar approves at two points, and nothing moves past them without a yes in chat:
 ## Always
 
 - Read `_config/conventions.md` before writing code.
-- `references/` holds facts that don't change per feature: the domain glossary (including *almacén*), the AWS plan.
+- `references/` holds facts that don't change per feature: the domain glossary (including *almacén*), the Azure deployment (`azure.md`; `aws.md` is the earlier plan).
 - **Teach.** Oscar is learning C# and .NET through this project. Every stage that writes C# adds to a lesson in `learn/`: explain the new concept with the exact file and line it appears in, compare it with the TypeScript he knows, and end with one small exercise. Explain new concepts in chat as you go, too.
 - Tests run against a real SQL Server (Testcontainers), never an in-memory fake.
-- No secrets in the repo. Local passwords live in `.env` and `dotnet user-secrets`; AWS ones in Secrets Manager.
+- No secrets in the repo. Local passwords live in `.env` and `dotnet user-secrets`; Azure ones in Key Vault, read through the app's managed identity.

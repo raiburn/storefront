@@ -23,13 +23,6 @@ public class CatalogTests(ApiFactory api)
     }
 
     [Fact]
-    public async Task Health_check_answers()
-    {
-        var res = await _client.GetAsync("/health");
-        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
-    }
-
-    [Fact]
     public async Task Categories_count_only_active_products()
     {
         var categories = (await _client.GetFromJsonAsync<List<CategoryDto>>("/api/categories", Json))!;

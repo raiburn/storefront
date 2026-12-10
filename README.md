@@ -14,8 +14,8 @@ A full stack online store: an **ASP.NET Core** Web API on **SQL Server** with **
 - **Admin catalog**: admins create and edit products (slug made from the name, accents stripped), variants (SKU, name, price) and categories. Nothing is deleted: products and variants are retired, and the shop and carts treat a retired variant as unavailable. New products start hidden and need an active variant to go live. A SKU can be corrected until it has stock movements or orders. Edits carry the row's `rowversion`, so a second admin saving an old copy gets a 409 instead of overwriting. Formats and uniqueness are enforced by the database too, so even a race ends as a 409.
 - **Admin orders**: admins list every customer's orders (filter by status, search by number or email) and ship one: in one transaction each line's reservation becomes an `Issue` movement in the ledger (on hand and reserved drop together, with the order number as reference and the admin as author), with optional carrier and tracking shown to the customer. The store can cancel a paid order with a reason. A customer cancelling while an admin ships can't both win: the order's `rowversion` makes one a 409, and the stock stays consistent.
 - **Storefront (web/)**: React + TypeScript + Vite with the [Stylhero](https://github.com/raiburn/stylhero) design system: catalog with search, filters, sorting and paging, product pages with a variant picker and add to cart, a cart page, checkout, order history and order detail with cancel, sign in, create account, an admin users screen, and an admin inventory screen (stock with low-stock filter, almacenes, movement ledger, a movement drawer and a transfer dialog), with React Router. Vitest + Testing Library tests.
-- **AWS Lambda ready**: the same app runs as a Lambda behind API Gateway (`AddAWSLambdaHosting`), with a SAM template in `deploy/aws/`. Not deployed yet; see `references/aws.md`.
-- **CI**: GitHub Actions builds with warnings as errors, runs the API and web tests, and fails if the model changed without a migration.
+- **Azure, $0 a month**: App Service (F1) runs the API and serves the React build from one origin, on an Azure SQL Database free-offer database that pauses when idle. No passwords anywhere: the app reaches SQL and Key Vault with its managed identity, and GitHub deploys with OIDC. Infrastructure is Bicep (`deploy/azure/`). Each merge to `main` migrates the database with an EF migration bundle, deploys and smoke-tests. See `references/azure.md`.
+- **CI**: GitHub Actions builds with warnings as errors, runs the API and web tests, fails if the model changed without a migration, and compiles the Bicep. After CI passes on `main`, the Deploy workflow ships to Azure.
 
 ## Roadmap
 
@@ -27,7 +27,7 @@ A full stack online store: an **ASP.NET Core** Web API on **SQL Server** with **
 - [x] Admin: products, variants and categories (retire instead of delete, SKU locks once used, version-checked edits)
 - [x] Storefront screens for cart, checkout and order history
 - [x] Stripe payments (Payment Element, 3-D Secure, refunds; fake gateway for tests and CI)
-- [ ] Deploy to AWS (Lambda + API Gateway, RDS SQL Server, S3 + CloudFront)
+- [ ] Deploy to Azure (App Service, Azure SQL free offer, Key Vault, managed identity, GitHub OIDC, Bicep): built, live once `deploy/azure/setup.sh` has run
 
 ## Run it locally
 
@@ -103,11 +103,12 @@ cd web && npm test          # Vitest
 | GET · PUT | `/api/admin/products/{id}` | Admin: one product with all variants, stock, `skuLocked` and `version` · edit with `version` (409 if stale) |
 | POST · PUT | `/api/admin/products/{id}/variants[/{variantId}]` | Admin: add a variant · edit one (SKU locked once used; `isActive` to retire) |
 | GET · POST · PUT · DELETE | `/api/admin/categories[/{id}]` | Admin: categories with product counts; delete only when empty |
-| GET | `/health` | Health check |
+| GET | `/api/health` | Liveness (doesn't touch the database) |
+| GET | `/api/health/ready` | Readiness: the database answers |
 
 ## How work is organized
 
-The repo follows **ICM** (Interpretable Context Methodology): each feature moves through `stages/01-spec → 02-data → 03-api → 04-web → 05-ship`, each with a `CONTEXT.md` contract (inputs, process, outputs, check) and an `output/` note per feature. Specs are approved before building. `CLAUDE.md` routes the work, `_config/` holds conventions and `references/` the domain glossary and AWS plan.
+The repo follows **ICM** (Interpretable Context Methodology): each feature moves through `stages/01-spec → 02-data → 03-api → 04-web → 05-ship`, each with a `CONTEXT.md` contract (inputs, process, outputs, check) and an `output/` note per feature. Specs are approved before building. `CLAUDE.md` routes the work, `_config/` holds conventions and `references/` the domain glossary and the Azure deployment.
 
 `learn/` has lessons on the C# and .NET used in each feature.
 
@@ -126,7 +127,7 @@ src/Storefront.Api/
   Controllers/  HTTP endpoints
 tests/Storefront.Api.Tests/   integration tests against SQL Server
 web/                          React storefront (Stylhero)
-deploy/aws/                   SAM template for Lambda
+deploy/azure/                 Bicep, one-time setup script, database grant script
 stages/ _config/ references/  ICM workflow
 learn/                        C# and .NET lessons
 ```

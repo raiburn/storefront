@@ -1,0 +1,88 @@
+name: Deploy
+# Runs after CI passes on main (or by hand). Signs in to Azure with OIDC: GitHub proves it's this repo's
+# "production" environment, Azure trusts that (deploy/azure/setup.sh set it up), and no Azure password is stored.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  id-token: write # to ask GitHub for the OIDC token
+  contents: read
+concurrency:
+  group: deploy
+  cancel-in-progress: false # never stop a deploy halfway through its migrations
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://${{ vars.AZURE_WEBAPP }}.azurewebsites.net
+    env:
+      # no password: Azure CLI's sign-in (from azure/login) is what "Active Directory Default" uses here
+      STORE_DB: Server=tcp:${{ vars.AZURE_SQL_SERVER }}.database.windows.net,1433;Database=Storefront;Authentication=Active Directory Default;Encrypt=True;Connect Timeout=60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }} # exactly the commit CI tested
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build the web app
+        working-directory: web
+        run: npm ci && npm run build
+      - name: Publish the API with the web app in wwwroot
+        run: |
+          dotnet publish src/Storefront.Api -c Release -o publish
+          mkdir -p publish/wwwroot && cp -r web/dist/. publish/wwwroot/
+      - name: Build the migration bundle
+        run: |
+          dotnet tool restore
+          dotnet ef migrations bundle -p src/Storefront.Api --configuration Release -o efbundle --force
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Let this runner reach the database
+        run: |
+          ip=$(curl -fsS https://api.ipify.org)
+          az sql server firewall-rule create -g "${{ vars.AZURE_RESOURCE_GROUP }}" -s "${{ vars.AZURE_SQL_SERVER }}" \
+            -n "github-${{ github.run_id }}" --start-ip-address "$ip" --end-ip-address "$ip" -o none
+      - name: Migrate (before the new code goes live)
+        run: ./efbundle --connection "$STORE_DB"
+      - name: Give the web app its database user
+        run: dotnet run deploy/azure/grant-app.cs -- "$STORE_DB" "${{ vars.AZURE_WEBAPP }}"
+      - name: Create the first admin if there is none
+        # the app's own command, reading Admin--Email/Admin--Password from Key Vault
+        run: dotnet publish/Storefront.Api.dll seed-admin
+        env:
+          ConnectionStrings__Store: ${{ env.STORE_DB }}
+          KeyVault__Uri: https://${{ vars.AZURE_KEYVAULT }}.vault.azure.net/
+      - name: Close the runner's database access
+        if: always()
+        run: |
+          az sql server firewall-rule delete -g "${{ vars.AZURE_RESOURCE_GROUP }}" -s "${{ vars.AZURE_SQL_SERVER }}" \
+            -n "github-${{ github.run_id }}" -o none || true
+
+      - name: Deploy the app
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.AZURE_WEBAPP }}
+          package: publish
+      - name: Smoke test
+        # the app sleeps on F1 and the database may be paused: give both time to wake
+        run: |
+          curl -fsS --retry 12 --retry-delay 10 --retry-all-errors --max-time 90 \
+            "https://${{ vars.AZURE_WEBAPP }}.azurewebsites.net/api/health/ready"
+          curl -fsS "https://${{ vars.AZURE_WEBAPP }}.azurewebsites.net/" | grep -q '<div id="root">'
