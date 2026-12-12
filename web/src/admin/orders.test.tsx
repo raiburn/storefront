@@ -9,11 +9,12 @@ import { admin, authFor, customer, mockApi, renderApp, type Call } from "../test
 const paged = <T,>(items: T[], over: Partial<Paged<T>> = {}): Paged<T> => ({ items, page: 1, pageSize: 20, totalCount: items.length, totalPages: 1, ...over });
 
 const summary = (over: Partial<AdminOrderSummary> = {}): AdminOrderSummary => ({
-  number: "SF-100001", status: "paid", placedAt: "2026-12-08T18:00:00Z", customerEmail: "ana@example.com", itemCount: 2, total: 45, currency: "USD", ...over,
+  number: "SF-100001", status: "paid", placedAt: "2026-12-08T18:00:00Z", customerEmail: "ana@example.com", itemCount: 2, total: 45, currency: "USD", disputeStatus: null, disputeOpen: false, ...over,
 });
 
 const adminOrder = (over: Partial<AdminOrder> = {}): AdminOrder => ({
-  order: order(), customerEmail: "ana@example.com", warehouse: "MAIN", paymentId: "fake_ch_1", paymentUrl: null, refundId: null, canShip: true, ...over,
+  order: order(), customerEmail: "ana@example.com", warehouse: "MAIN", paymentId: "fake_ch_1", paymentUrl: null, refundId: null, canShip: true,
+  disputeId: null, disputeStatus: null, disputeOpen: false, disputeUrl: null, refundFailure: null, ...over,
 });
 
 const signedInAdmin = { "POST /api/auth/refresh": authFor(admin) };
@@ -45,6 +46,18 @@ describe("admin orders list", () => {
     expect(within(rows[2]).getByText("luis@example.com")).toBeInTheDocument();
     expect(within(rows[2]).getByText("Shipped")).toBeInTheDocument();
     expect(within(rows[2]).getByText("$80.00")).toBeInTheDocument();
+  });
+
+  it("flags orders with an open dispute", async () => {
+    mockApi({
+      ...signedInAdmin,
+      "/api/admin/orders": paged([summary({ disputeStatus: "needs_response", disputeOpen: true }), summary({ number: "SF-100002", disputeStatus: "won" })]),
+    });
+    renderApp("/admin/orders");
+
+    const rows = within(await screen.findByRole("table")).getAllByRole("row");
+    expect(within(rows[1]).getByText("Disputed")).toBeInTheDocument();
+    expect(within(rows[2]).queryByText("Disputed")).not.toBeInTheDocument();
   });
 
   it("filters by status and search, through the URL", async () => {
@@ -91,6 +104,39 @@ describe("admin order page", () => {
     renderApp("/admin/orders/SF-100001");
 
     expect(await screen.findByRole("link", { name: /Open the payment in Stripe/ })).toHaveAttribute("href", url);
+  });
+
+  it("warns about an open dispute, links to it, and offers no ship or cancel", async () => {
+    const url = "https://dashboard.stripe.com/test/disputes/du_1";
+    mockApi({
+      ...signedInAdmin,
+      "/api/admin/orders/SF-100001": adminOrder({
+        canShip: false, order: order({ canCancel: false }),
+        disputeId: "du_1", disputeStatus: "needs_response", disputeOpen: true, disputeUrl: url,
+      }),
+    });
+    renderApp("/admin/orders/SF-100001");
+
+    expect(await screen.findByText("This payment is disputed (needs response)")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Open the dispute in Stripe/ })).toHaveAttribute("href", url);
+    expect(screen.queryByRole("button", { name: /Mark shipped/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Cancel order/ })).not.toBeInTheDocument();
+  });
+
+  it("shows a closed dispute's result in the store card, without the warning", async () => {
+    mockApi({ ...signedInAdmin, "/api/admin/orders/SF-100001": adminOrder({ disputeId: "du_1", disputeStatus: "won", disputeOpen: false }) });
+    renderApp("/admin/orders/SF-100001");
+
+    expect(await screen.findByText("won")).toBeInTheDocument();
+    expect(screen.queryByText(/This payment is disputed/)).not.toBeInTheDocument();
+  });
+
+  it("warns when Stripe couldn't refund", async () => {
+    mockApi({ ...signedInAdmin, "/api/admin/orders/SF-100001": adminOrder({ refundFailure: "expired_or_canceled_card" }) });
+    renderApp("/admin/orders/SF-100001");
+
+    expect(await screen.findByText("The refund failed")).toBeInTheDocument();
+    expect(screen.getByText(/expired or canceled card/)).toBeInTheDocument();
   });
 
   it("marks the order shipped with tracking and shows the result", async () => {

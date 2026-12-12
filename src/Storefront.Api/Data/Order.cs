@@ -35,6 +35,14 @@ public class Order
     /// <summary>The payment gateway's reference for the charge.</summary>
     public string? PaymentId { get; set; }
     public string? RefundId { get; set; }
+    /// <summary>Set by a Stripe <c>refund.failed</c> webhook: the refund didn't reach the customer and someone must act.</summary>
+    public string? RefundFailure { get; set; }
+    /// <summary>A chargeback, from Stripe's <c>charge.dispute.*</c> webhooks (<c>du_…</c>). Null when there's none.</summary>
+    public string? DisputeId { get; set; }
+    /// <summary>Stripe's word for it: needs_response, under_review, won, lost… See <see cref="Disputes.IsOpen"/>.</summary>
+    public string? DisputeStatus { get; set; }
+    /// <summary>When Stripe created the event that set <see cref="DisputeStatus"/>, so an older event arriving late can't overwrite it.</summary>
+    public DateTime? DisputeUpdatedAt { get; set; }
     /// <summary>Set when an admin marks the order shipped; a check constraint keeps it in step with Status.</summary>
     public DateTime? ShippedAt { get; set; }
     /// <summary>Free text typed by the admin when shipping ("DHL"). Optional.</summary>
@@ -90,4 +98,14 @@ public class OrderEvent
     /// <summary>The admin who made this change. Null when the customer did it (placing or cancelling their own order).</summary>
     public string? ById { get; set; }
     public AppUser? By { get; set; }
+}
+
+/// <summary>Stripe's dispute statuses, and which ones still need the store to hold the goods.</summary>
+public static class Disputes
+{
+    /// <summary>Statuses where the outcome is decided. Every other status (needs_response, under_review, the warning_… ones) is open.</summary>
+    /// <remarks>Public so EF can turn <c>Closed.Contains(o.DisputeStatus)</c> in a query into SQL's <c>IN (…)</c>.</remarks>
+    public static readonly string[] Closed = ["won", "lost", "warning_closed", "prevented"];
+
+    public static bool IsOpen(string? status) => status is not null && !Closed.Contains(status);
 }

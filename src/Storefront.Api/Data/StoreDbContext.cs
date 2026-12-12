@@ -25,6 +25,8 @@ public class StoreDbContext(DbContextOptions<StoreDbContext> options) : Identity
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<OrderLine> OrderLines => Set<OrderLine>();
     public DbSet<OrderEvent> OrderEvents => Set<OrderEvent>();
+    public DbSet<StripeEvent> StripeEvents => Set<StripeEvent>();
+    public DbSet<UnmatchedPayment> UnmatchedPayments => Set<UnmatchedPayment>();
 
     /// <summary>Order numbers come from this sequence: unique and never reused, even if an insert rolls back.</summary>
     public const string OrderNumberSequence = "OrderNumbers";
@@ -171,6 +173,11 @@ public class StoreDbContext(DbContextOptions<StoreDbContext> options) : Identity
             e.Property(o => o.Total).HasPrecision(10, 2);
             e.Property(o => o.PaymentId).HasMaxLength(100);
             e.Property(o => o.RefundId).HasMaxLength(100);
+            e.Property(o => o.RefundFailure).HasMaxLength(200);
+            e.Property(o => o.DisputeId).HasMaxLength(100);
+            e.Property(o => o.DisputeStatus).HasMaxLength(30);
+            // webhooks find the order by Stripe's payment id; null for orders the fake gateway never charged
+            e.HasIndex(o => o.PaymentId).IsUnique().HasFilter("[PaymentId] IS NOT NULL");
             e.Property(o => o.Carrier).HasMaxLength(MaxCarrierLength);
             e.Property(o => o.TrackingNumber).HasMaxLength(MaxTrackingNumberLength);
             e.Property(o => o.IdempotencyKey).HasMaxLength(64);
@@ -200,6 +207,10 @@ public class StoreDbContext(DbContextOptions<StoreDbContext> options) : Identity
                 // a shipped order always has a ship date, and only a shipped one does
                 t.HasCheckConstraint("CK_Orders_ShippedAt",
                     "([Status] = 'Shipped' AND [ShippedAt] IS NOT NULL) OR ([Status] <> 'Shipped' AND [ShippedAt] IS NULL)");
+                // a dispute is all three columns or none
+                t.HasCheckConstraint("CK_Orders_Dispute",
+                    "([DisputeId] IS NULL AND [DisputeStatus] IS NULL AND [DisputeUpdatedAt] IS NULL) OR " +
+                    "([DisputeId] IS NOT NULL AND [DisputeStatus] IS NOT NULL AND [DisputeUpdatedAt] IS NOT NULL)");
             });
         });
 
@@ -229,6 +240,25 @@ public class StoreDbContext(DbContextOptions<StoreDbContext> options) : Identity
             e.HasOne(ev => ev.Order).WithMany(o => o.Events).HasForeignKey(ev => ev.OrderId).OnDelete(DeleteBehavior.Cascade);
             // events are history: an admin who changed orders can't be deleted
             e.HasOne(ev => ev.By).WithMany().HasForeignKey(ev => ev.ById).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<StripeEvent>(e =>
+        {
+            e.Property(x => x.Id).HasMaxLength(100);
+            e.Property(x => x.Type).HasMaxLength(100);
+        });
+
+        b.Entity<UnmatchedPayment>(e =>
+        {
+            e.HasKey(x => x.PaymentIntentId);
+            e.Property(x => x.PaymentIntentId).HasMaxLength(100);
+            e.Property(x => x.Amount).HasPrecision(10, 2);
+            e.Property(x => x.Currency).HasMaxLength(3).IsFixedLength();
+            e.Property(x => x.RefundId).HasMaxLength(100);
+            // the job's query: "still open, oldest first"; resolved rows stay as history and out of the index
+            e.HasIndex(x => x.CreatedAt).HasFilter("[ResolvedAt] IS NULL");
+            // a refund is a way of resolving it, so a refunded row is always resolved
+            e.ToTable(t => t.HasCheckConstraint("CK_UnmatchedPayments_Refund", "[RefundId] IS NULL OR [ResolvedAt] IS NOT NULL"));
         });
     }
 }

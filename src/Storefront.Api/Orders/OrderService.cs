@@ -221,7 +221,8 @@ public class OrderService(StoreDbContext db, CartService carts, IPaymentGateway 
         var items = await orders
             .OrderByDescending(o => o.PlacedAt).ThenByDescending(o => o.Id)
             .Skip((page - 1) * pageSize).Take(pageSize)
-            .Select(o => new AdminOrderSummaryDto(o.Number, o.Status, o.PlacedAt, o.User.Email!, o.Lines.Sum(l => l.Quantity), o.Total, o.Currency))
+            .Select(o => new AdminOrderSummaryDto(o.Number, o.Status, o.PlacedAt, o.User.Email!, o.Lines.Sum(l => l.Quantity), o.Total, o.Currency,
+                o.DisputeStatus, o.DisputeStatus != null && !Disputes.Closed.Contains(o.DisputeStatus)))
             .ToListAsync(ct);
         return new PagedResult<AdminOrderSummaryDto>(items, page, pageSize, await orders.CountAsync(ct));
     }
@@ -229,8 +230,11 @@ public class OrderService(StoreDbContext db, CartService carts, IPaymentGateway 
     public async Task<AdminOrderDto> AdminGetAsync(string number, CancellationToken ct)
     {
         var o = await LoadAsync(number, ownerId: null, ct);
+        var disputeOpen = Disputes.IsOpen(o.DisputeStatus);
         return new AdminOrderDto(ToDto(o), o.User.Email!, o.Warehouse.Code, o.PaymentId,
-            o.PaymentId is null ? null : payments.DashboardUrl(o.PaymentId), o.RefundId, CanShip: o.Status == OrderStatus.Paid);
+            o.PaymentId is null ? null : payments.DashboardUrl(o.PaymentId), o.RefundId,
+            CanShip: o.Status == OrderStatus.Paid && !disputeOpen,
+            o.DisputeId, o.DisputeStatus, disputeOpen, o.DisputeId is null ? null : payments.DashboardUrl(o.DisputeId), o.RefundFailure);
     }
 
     /// <summary>
@@ -247,6 +251,8 @@ public class OrderService(StoreDbContext db, CartService carts, IPaymentGateway 
                 .SingleOrDefaultAsync(o => o.Number == number, ct) ?? throw NotFound(number);
             if (order.Status != OrderStatus.Paid)
                 throw Conflict($"Order {order.Number} is {order.Status.ToString().ToLowerInvariant()} and can't be shipped.");
+            if (Disputes.IsOpen(order.DisputeStatus))
+                throw Conflict($"Order {order.Number}'s payment is in dispute, so it can't be shipped until the dispute is resolved in Stripe.");
 
             var now = clock.GetUtcNow().UtcDateTime;
             var noVariant = new List<string>();
@@ -324,7 +330,7 @@ public class OrderService(StoreDbContext db, CartService carts, IPaymentGateway 
             new AddressDto(a.FullName, a.Line1, a.Line2, a.City, a.State, a.PostalCode, a.Country, a.Phone),
             o.Events.Select(ev => new OrderEventDto(ev.Status, ev.At, ev.Note)).ToList(),
             o.ShippedAt, o.Carrier, o.TrackingNumber,
-            CanCancel: o.Status == OrderStatus.Paid);
+            CanCancel: o.Status == OrderStatus.Paid && !Disputes.IsOpen(o.DisputeStatus));
     }
 
     /// <summary>
@@ -341,14 +347,11 @@ public class OrderService(StoreDbContext db, CartService carts, IPaymentGateway 
                 .SingleOrDefaultAsync(o => o.Number == number && (ownerId == null || o.UserId == ownerId), ct) ?? throw NotFound(number);
             if (order.Status != OrderStatus.Paid)
                 throw Conflict($"Order {order.Number} is {order.Status.ToString().ToLowerInvariant()} and can't be cancelled.");
+            // Stripe refuses to refund a disputed charge: the money is already held by the bank
+            if (Disputes.IsOpen(order.DisputeStatus))
+                throw Conflict($"Order {order.Number}'s payment is in dispute, so it can't be cancelled and refunded here. Resolve the dispute in Stripe.");
 
-            foreach (var line in order.Lines.Where(l => l.VariantId is not null).OrderBy(l => l.LineNumber))
-            {
-                var (variantId, quantity) = (line.VariantId, line.Quantity);
-                await db.InventoryLevels
-                    .Where(l => l.WarehouseId == order.WarehouseId && l.VariantId == variantId && l.Reserved >= quantity)
-                    .ExecuteUpdateAsync(s => s.SetProperty(l => l.Reserved, l => l.Reserved - quantity), ct);
-            }
+            await ReleaseReservationAsync(order, ct);
 
             order.Status = OrderStatus.Cancelled;
             order.Events.Add(new OrderEvent { Status = OrderStatus.Cancelled, At = clock.GetUtcNow().UtcDateTime, ById = byId, Note = Clip(note) });
@@ -361,6 +364,21 @@ public class OrderService(StoreDbContext db, CartService carts, IPaymentGateway 
             }
             await tx.CommitAsync(ct);
         });
+    }
+
+    /// <summary>
+    /// Gives a paid order's reserved units back to its almacén. Runs inside the caller's transaction; the order's
+    /// Lines must be loaded. Shared by cancelling here and by a refund made in Stripe (StripeWebhookService).
+    /// </summary>
+    internal async Task ReleaseReservationAsync(Order order, CancellationToken ct)
+    {
+        foreach (var line in order.Lines.Where(l => l.VariantId is not null).OrderBy(l => l.LineNumber))
+        {
+            var (variantId, quantity) = (line.VariantId, line.Quantity);
+            await db.InventoryLevels
+                .Where(l => l.WarehouseId == order.WarehouseId && l.VariantId == variantId && l.Reserved >= quantity)
+                .ExecuteUpdateAsync(s => s.SetProperty(l => l.Reserved, l => l.Reserved - quantity), ct);
+        }
     }
 
     /// <summary>RowVersion: if someone else changed the order since we read it (a cancel racing a ship), the UPDATE matches nothing and EF throws.</summary>
@@ -396,7 +414,7 @@ public class OrderService(StoreDbContext db, CartService carts, IPaymentGateway 
     private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     /// <summary>OrderEvents.Note holds 200 characters; a long list of SKUs is cut with an ellipsis.</summary>
-    private static string Clip(string note) => note.Length <= 200 ? note : note[..199] + "…";
+    internal static string Clip(string note) => note.Length <= 200 ? note : note[..199] + "…";
 
     private static string Money(decimal amount) => amount.ToString("C", CultureInfo.GetCultureInfo("en-US"));
 

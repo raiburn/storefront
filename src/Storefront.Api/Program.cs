@@ -38,6 +38,7 @@ builder.Services.AddScoped<AdminCatalogService>();
 builder.Services.AddScoped<InventoryService>();
 builder.Services.AddScoped<CartService>();
 builder.Services.AddScoped<OrderService>();
+builder.Services.AddScoped<StripeWebhookService>();
 builder.Services.AddOptions<CheckoutOptions>().BindConfiguration(CheckoutOptions.Section);
 // one interface, one implementation picked here: swapping in Stripe is this line plus a new class.
 // Singleton because the fake keeps its charges in memory.
@@ -124,6 +125,11 @@ if (args.Contains("seed-admin"))
     await scope.ServiceProvider.GetRequiredService<AdminSeeder>().EnsureAdminAsync();
     return;
 }
+
+// rule 9 of the webhooks spec: without a secret the endpoint is off, which is fine locally but worth a warning
+var payments = app.Services.GetRequiredService<IOptions<PaymentsOptions>>().Value;
+if (payments.Provider == PaymentProvider.Stripe && !payments.Stripe.WebhooksEnabled)
+    app.Logger.LogWarning("Payments:Stripe:WebhookSecret isn't set: POST /api/stripe/webhook is off, so refunds and disputes made in Stripe won't reach orders.");
 
 if (app.Environment.IsDevelopment())
 {

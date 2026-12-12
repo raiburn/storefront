@@ -9,6 +9,7 @@ import { OrderDetails } from "../orders/OrderPages";
 import { SummaryRow } from "../orders/SummaryRow";
 import {
   adminOrdersApi,
+  disputeLabel,
   formatDate,
   limits,
   orderStatuses,
@@ -100,7 +101,10 @@ export function AdminOrdersPage() {
                     <td>{formatDate(o.placedAt)}</td>
                     <td>{o.customerEmail}</td>
                     <td>
-                      <Badge tone={statusTone[o.status]}>{statusLabel[o.status]}</Badge>
+                      <Stack direction="row" gap={2} wrap>
+                        <Badge tone={statusTone[o.status]}>{statusLabel[o.status]}</Badge>
+                        {o.disputeOpen && <Badge tone="danger">Disputed</Badge>}
+                      </Stack>
                     </td>
                     <td style={{ textAlign: "end" }}>{o.itemCount}</td>
                     <td style={{ textAlign: "end" }}>{formatPrice(o.total)}</td>
@@ -134,6 +138,24 @@ export function AdminOrderPage() {
       </Stack>
       <Text tone="muted">Placed {formatDate(order.placedAt)}</Text>
 
+      {data.disputeOpen && (
+        <Alert tone="danger" title={`This payment is disputed (${disputeLabel(data.disputeStatus!)})`}>
+          <Stack gap={2}>
+            <Text>The customer's bank is holding the money. Don't ship or cancel until the dispute is resolved; respond to it in Stripe.</Text>
+            {data.disputeUrl && (
+              <Link href={data.disputeUrl} external>
+                Open the dispute in Stripe
+              </Link>
+            )}
+          </Stack>
+        </Alert>
+      )}
+      {data.refundFailure && (
+        <Alert tone="danger" title="The refund failed">
+          Stripe couldn't return the money ({disputeLabel(data.refundFailure)}). Refund the customer another way and note it on the order.
+        </Alert>
+      )}
+
       <OrderDetails
         order={order}
         side={
@@ -149,6 +171,7 @@ export function AdminOrderPage() {
                   </Link>
                 )}
                 {data.refundId && <SummaryRow label="Refund" value={data.refundId} />}
+                {data.disputeStatus && !data.disputeOpen && <SummaryRow label="Dispute" value={disputeLabel(data.disputeStatus)} />}
               </Stack>
             </Card>
             {(data.canShip || order.canCancel) && (
