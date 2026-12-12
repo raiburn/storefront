@@ -42,15 +42,29 @@ public class RateLimitTests(ApiFactory api) : OrderTestBase(api)
     }
 
     [Fact]
-    public async Task Sign_up_sign_in_and_refresh_share_one_allowance()
+    public async Task Sign_up_and_sign_in_share_one_allowance()
     {
         using var host = Host(auth: 2);
         var client = Client(host);
 
         await client.PostAsJsonAsync("/api/auth/register", new { email = $"rl-{Guid.NewGuid():N}@example.com", password = "correct-horse", displayName = "R" });
-        await client.PostAsync("/api/auth/refresh", null);
+        await client.PostAsJsonAsync("/api/auth/login", new { email = "a@example.com", password = "x" });
 
         Assert.Equal(HttpStatusCode.TooManyRequests, (await client.PostAsJsonAsync("/api/auth/login", new { email = "a@example.com", password = "x" })).StatusCode);
+    }
+
+    /// <summary>
+    /// Found in the phone-width browser check: every page load restores the session with a refresh, so limiting it
+    /// signed people out after ten page loads a minute (or ten across one office's shared IP).
+    /// </summary>
+    [Fact]
+    public async Task Refresh_is_never_limited_because_every_page_load_calls_it()
+    {
+        using var host = Host(auth: 1);
+        var client = Client(host);
+
+        for (var i = 0; i < 5; i++)
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsync("/api/auth/refresh", null)).StatusCode); // no cookie: 401, never 429
     }
 
     [Fact]

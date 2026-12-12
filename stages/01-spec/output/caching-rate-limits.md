@@ -18,7 +18,7 @@ Two protections ASP.NET Core has built in, and that interviews ask about:
 5. Nothing personal is cached: the cart, orders, admin pages and `/api/auth/*` never are.
 
 ### Rate limiting
-6. **Sign-in, sign-up and refresh:** at most **10 requests per minute per IP address**. The 11th is a `429 Too Many Requests` with a `Retry-After` header (seconds) and a ProblemDetails body.
+6. **Sign-in and sign-up:** at most **10 requests per minute per IP address**. The 11th is a `429 Too Many Requests` with a `Retry-After` header (seconds) and a ProblemDetails body.
 7. **Placing an order** (`POST /api/orders`): at most **5 per minute per signed-in customer**, whatever their IP. 3-D Secure's second call counts too, so a normal 3DS checkout uses 2.
 8. The Stripe webhook is never limited: Stripe sends bursts, and a 429 would only make it retry.
 9. On Azure the client's IP comes from `X-Forwarded-For`, which App Service sets and the app already trusts (`ASPNETCORE_FORWARDEDHEADERS_ENABLED`). Locally it's the connection's address.
@@ -31,7 +31,7 @@ None.
 ## API
 No new endpoints. Behaviour added:
 - the cached GETs above;
-- `429` on `/api/auth/login`, `/api/auth/register`, `/api/auth/refresh` and `POST /api/orders`.
+- `429` on `/api/auth/login`, `/api/auth/register` and `POST /api/orders`.
 
 Inside:
 - `Common/Caching.cs`: a custom `IOutputCachePolicy` that caches even with an `Authorization` header, and the `catalog` tag.
@@ -78,4 +78,7 @@ Inside:
 Answered by Oscar on 2026-12-12:
 1. **60 seconds, and evicted at once by admin catalog edits** (stock changes don't evict).
 2. **Cache for everyone,** signed in or not, with a custom policy.
-3. **No global limit**; only sign-in/sign-up/refresh per IP and placing orders per customer.
+3. **No global limit**; only sign-in/sign-up per IP and placing orders per customer.
+
+## Change after building
+Refresh was in rule 6 at first. The phone-width browser check showed every page load calls it, so ten page loads a minute signed a person out (and an office sharing one IP would share those ten). It needs an unguessable HttpOnly cookie, so a limit protected nothing. It's no longer limited.

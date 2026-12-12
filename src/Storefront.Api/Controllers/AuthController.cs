@@ -33,7 +33,7 @@ public class AuthController(AccountService accounts, CartService carts, IOptions
     }
 
     [HttpPost("refresh")]
-    [EnableRateLimiting(RateLimits.Auth)]
+    // not rate-limited: every page load calls it, and it needs an unguessable HttpOnly cookie, so there's nothing to guess
     public async Task<ActionResult<AuthResponse>> Refresh(CancellationToken ct)
     {
         if (Request.Cookies[RefreshCookie] is not { } raw)

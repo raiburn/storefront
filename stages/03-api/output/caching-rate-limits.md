@@ -14,12 +14,13 @@ Spec: `../01-spec/output/caching-rate-limits.md`. Next stage: `04-web`.
 - **Controllers:**
   - `[OutputCache(PolicyName = "catalog")]` on `CatalogController`;
   - `[EvictsCatalogCache]` on the admin products and categories controllers;
-  - `[EnableRateLimiting]` on register, login and refresh, and on `POST /api/orders`;
+  - `[EnableRateLimiting]` on register and login, and on `POST /api/orders`;
   - `[DisableRateLimiting]` on the Stripe webhook.
 - **`Program.cs`:** options, `AddOutputCache`, `AddStorefrontRateLimits()`, then `UseRateLimiter()` and `UseOutputCache()` after authorization.
 - **`tests/ApiFactory.cs`:** cache off and limits at 100 000 for the shared host.
 
 ## Changes from the spec
+- **Refresh isn't rate-limited** (the spec listed it). The browser check found that every page load calls it, so the limit signed people out. Test: `Refresh_is_never_limited_because_every_page_load_calls_it`.
 - Eviction is a **result filter on the admin controllers**, not code in `AdminCatalogService` (the spec said the service). Every write endpoint gets it with one attribute, and a failed write never evicts.
 
 ## Tests
@@ -30,13 +31,14 @@ Spec: `../01-spec/output/caching-rate-limits.md`. Next stage: `04-web`.
   - an admin edit evicts at once;
   - a 404 isn't cached;
   - the cart is never cached.
-- `RateLimitTests.cs`, 5 tests:
+- `RateLimitTests.cs`, 6 tests:
   - the 429 with `Retry-After` and its message;
-  - sign-up, sign-in and refresh share one allowance;
+  - sign-up and sign-in share one allowance;
+  - refresh is never limited;
   - other endpoints aren't limited;
   - orders are limited per customer, declines included;
   - the webhook is never limited.
-- Total: **268 API tests pass**.
+- Total: **269 API tests pass**.
 
 ## Checked against the local API
 - `GET /api/products?search=canvas` twice: the second answer has `Age: 0`, so it came from the cache.

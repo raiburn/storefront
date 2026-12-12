@@ -11,7 +11,7 @@ public class RateLimitOptions
 {
     public const string Section = "RateLimits";
 
-    /// <summary>Sign-in, sign-up and refresh, per IP address.</summary>
+    /// <summary>Sign-in and sign-up, per IP address.</summary>
     [Range(1, 100_000)]
     public int AuthPerMinute { get; set; } = 10;
 

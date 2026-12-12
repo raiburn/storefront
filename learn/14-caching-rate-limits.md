@@ -56,7 +56,8 @@ Policies are created in `AddOutputCache(...)`, while the app is still being conf
 
 ### 7. The two policies
 `RateLimits.cs`:
-- **`auth`** (line 39): 10 requests a minute **per IP address**, on sign-in, sign-up and refresh. Identity's lockout already stops guessing one account's password. This stops one machine trying one common password on thousands of accounts.
+- **`auth`** (line 39): 10 requests a minute **per IP address**, on sign-in and sign-up. Identity's lockout already stops guessing one account's password. This stops one machine trying one common password on thousands of accounts.
+  - **Not on refresh.** It was at first, and the browser check caught it: every page load calls refresh to restore the session, so the eleventh page in a minute showed "Sign in". A limit should protect something guessable, and the refresh token is a random value in an HttpOnly cookie. A limit that only hurts real users is a bug.
 - **`orders`** (line 45): 5 orders a minute **per signed-in customer**, on `POST /api/orders`. This stops "card testing": bots place small orders to find which stolen cards work. They rotate IPs but need an account, so the account is the key. Declines count too (test `Placing_orders_is_limited_per_customer`), because a run of declines is exactly what card testing looks like.
 
 Each is a **partitioned** limiter: `RateLimitPartition.GetFixedWindowLimiter(key, …)` keeps one counter per key (`ip:1.2.3.4`, `user:abc`).
