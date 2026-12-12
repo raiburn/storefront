@@ -1,5 +1,7 @@
 # Lesson 2 · Running ASP.NET Core on AWS Lambda
 
+> **History.** Storefront now deploys to Azure App Service (lesson 10), and the Lambda code was removed on 2026-12-09. The ideas below (configuration from the environment, no local state, migrations outside the app) are exactly what made that move small.
+
 ## The idea
 A normal ASP.NET Core app is a long-running web server (**Kestrel**) listening on a port. Lambda has no port: AWS calls a function once per event and may freeze or throw away the instance between calls.
 

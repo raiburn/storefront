@@ -39,3 +39,15 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+
+  infra:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # compiles and lints the Bicep (no Azure sign-in needed)
+      - run: az bicep build --file deploy/azure/main.bicep --stdout > /dev/null
+      - name: The grant script compiles
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet build deploy/azure/grant-app.cs # warnings are errors: #:property in the file

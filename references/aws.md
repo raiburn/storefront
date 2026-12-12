@@ -1,4 +1,6 @@
-# AWS plan (prepared, not live)
+# AWS plan (the earlier plan, replaced by Azure)
+
+> **Superseded on 2026-12-09.** The app deploys to Azure instead; see `references/azure.md`. The Lambda hosting code and `deploy/aws/` were removed then. They're in git history before that date. This page stays because the reasons are still a good interview answer: the app was written cloud-portable (configuration from the environment, no local disk, migrations outside the app), and moving cost a hosting line and a template.
 
 The SAM template is `deploy/aws/template.yaml`.
 
