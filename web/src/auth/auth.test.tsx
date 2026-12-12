@@ -62,6 +62,17 @@ describe("sign in", () => {
     expect(await screen.findByText(/Wrong email or password/)).toBeInTheDocument();
   });
 
+  it("shows the rate limit's message after too many attempts", async () => {
+    mockApi({ ...signedOut, "POST /api/auth/login": { status: 429, body: { status: 429, title: "Too many attempts. Try again in 37 seconds." } } });
+    const user = userEvent.setup();
+    renderApp("/signin");
+
+    await user.type(await screen.findByLabelText("Email"), "ana@example.com");
+    await user.type(screen.getByLabelText("Password"), "nope-nope");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("Too many attempts. Try again in 37 seconds.")).toBeInTheDocument();
+  });
+
   it("can show the password", async () => {
     mockApi(signedOut);
     const user = userEvent.setup();

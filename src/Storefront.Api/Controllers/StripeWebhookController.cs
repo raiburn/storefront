@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
@@ -14,6 +15,7 @@ namespace Storefront.Api.Controllers;
 [ApiController]
 [Route("api/stripe/webhook")]
 [AllowAnonymous]
+[DisableRateLimiting] // Stripe sends bursts, and a 429 would only make it retry later
 public class StripeWebhookController(StripeWebhookService webhooks, IOptions<PaymentsOptions> options, ILogger<StripeWebhookController> log)
     : ControllerBase
 {

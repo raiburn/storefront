@@ -93,6 +93,21 @@ describe("checkout", () => {
     await waitFor(() => expect(sent(calls, "GET", "/api/cart").length).toBeGreaterThan(1));
   });
 
+  it("shows the rate limit's message when too many orders are tried", async () => {
+    mockApi({
+      ...signedIn,
+      "/api/cart": cartOf(line()),
+      "/api/checkout/quote": quoteOf(cartOf(line())),
+      "POST /api/orders": { status: 429, body: { status: 429, title: "Too many attempts. Try again in 42 seconds." } },
+    });
+    const user = userEvent.setup();
+    renderApp("/checkout");
+
+    await fillCheckout(user, "Declined");
+    await user.click(screen.getByRole("button", { name: "Place order · $45.00" }));
+    expect(await screen.findByText("Too many attempts. Try again in 42 seconds.")).toBeInTheDocument();
+  });
+
   it("shows a decline and uses a new key for the next attempt", async () => {
     const calls = mockApi({
       ...signedIn,
