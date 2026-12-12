@@ -10,7 +10,7 @@ public class JwtOptions
     public string Issuer { get; set; } = "storefront";
     public string Audience { get; set; } = "storefront";
 
-    /// <summary>HMAC-SHA256 key, at least 32 characters. user-secrets locally, Secrets Manager on AWS.</summary>
+    /// <summary>HMAC-SHA256 key, at least 32 characters. user-secrets locally, Key Vault on Azure (Jwt--SigningKey).</summary>
     [Required, MinLength(32)]
     public string SigningKey { get; set; } = "";
 

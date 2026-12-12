@@ -10,7 +10,7 @@ Tests: `tests/Storefront.Api.Tests/StripeWebhookTests.cs`. Spec: `stages/01-spec
 Until now our API only learned about payments while it was talking to Stripe. A webhook turns that around: Stripe sends an HTTP POST to us when something happens, such as a refund made in the dashboard, a chargeback, a refund that failed, or a payment that succeeded late. This lesson is about receiving those calls safely.
 
 ## 1. Reading the raw body
-`StripeWebhookController.cs:34`:
+`StripeWebhookController.cs:36`:
 
 ```csharp
 using var reader = new StreamReader(Request.Body);
@@ -28,7 +28,7 @@ Stripe sends `Stripe-Signature: t=1765500000,v1=5257a8…`:
 
 Only Stripe and we know the `whsec_` secret, so only Stripe can produce a matching `v1`.
 
-`EventUtility.ConstructEvent` (line 41) recomputes the HMAC and compares it. Read the test helper at `StripeWebhookTests.cs:406` to see the whole algorithm in four lines:
+`EventUtility.ConstructEvent` (line 43) recomputes the HMAC and compares it. Read the test helper at `StripeWebhookTests.cs:406` to see the whole algorithm in four lines:
 
 ```csharp
 var mac = HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes($"{t}.{json}"));
