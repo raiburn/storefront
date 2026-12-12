@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.RateLimiting;
 using Storefront.Api.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -14,6 +15,7 @@ public class AuthController(AccountService accounts, CartService carts, IOptions
     public const string RefreshCookie = "sf_refresh";
 
     [HttpPost("register")]
+    [EnableRateLimiting(RateLimits.Auth)]
     public async Task<ActionResult<AuthResponse>> Register(RegisterRequest req, CancellationToken ct)
     {
         var (auth, refresh) = await accounts.RegisterAsync(req, ct);
@@ -22,6 +24,7 @@ public class AuthController(AccountService accounts, CartService carts, IOptions
     }
 
     [HttpPost("login")]
+    [EnableRateLimiting(RateLimits.Auth)]
     public async Task<ActionResult<AuthResponse>> Login(LoginRequest req, CancellationToken ct)
     {
         var (auth, refresh) = await accounts.LoginAsync(req, ct);
@@ -30,6 +33,7 @@ public class AuthController(AccountService accounts, CartService carts, IOptions
     }
 
     [HttpPost("refresh")]
+    [EnableRateLimiting(RateLimits.Auth)]
     public async Task<ActionResult<AuthResponse>> Refresh(CancellationToken ct)
     {
         if (Request.Cookies[RefreshCookie] is not { } raw)

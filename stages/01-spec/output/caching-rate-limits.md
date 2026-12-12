@@ -1,6 +1,6 @@
 # Spec: output caching and rate limiting
 
-Status: **waiting for Oscar's answers** to the open questions.
+Status: **approved 2026-12-12**.
 
 ## Goal
 Two protections ASP.NET Core has built in, and that interviews ask about:
@@ -73,3 +73,9 @@ Inside:
   - `[EnableRateLimiting]` and `[DisableRateLimiting]`.
 - **The middleware order** and why it matters: forwarded headers → … → rate limiter → output cache → endpoints.
 - **Caching vs consistency:** what may be stale, and why checkout doesn't trust the cache.
+
+## Decisions
+Answered by Oscar on 2026-12-12:
+1. **60 seconds, and evicted at once by admin catalog edits** (stock changes don't evict).
+2. **Cache for everyone,** signed in or not, with a custom policy.
+3. **No global limit**; only sign-in/sign-up/refresh per IP and placing orders per customer.

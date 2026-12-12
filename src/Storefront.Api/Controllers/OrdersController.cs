@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Storefront.Api.Catalog;
@@ -35,6 +36,7 @@ public class OrdersController(OrderService orders) : ControllerBase
 {
     /// <summary>201 with a Location header for a new order; 200 with the same order when the key was used before.</summary>
     [HttpPost]
+    [EnableRateLimiting(RateLimits.Orders)]
     public async Task<ActionResult<OrderDto>> Place(
         [FromHeader(Name = OrderService.IdempotencyHeader)] string? idempotencyKey, PlaceOrderRequest req, CancellationToken ct)
     {

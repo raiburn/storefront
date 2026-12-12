@@ -1,3 +1,4 @@
+using Storefront.Api.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Storefront.Api.Catalog;
@@ -8,6 +9,7 @@ namespace Storefront.Api.Controllers;
 /// <summary>Products and their variants, for the store. Ids in the URL, not slugs: the slug itself can be edited.</summary>
 [ApiController]
 [Route("api/admin/products")]
+[EvictsCatalogCache]
 [Authorize(Roles = AppRoles.Admin)]
 public class AdminProductsController(AdminCatalogService catalog) : ControllerBase
 {
@@ -49,6 +51,7 @@ public class AdminProductsController(AdminCatalogService catalog) : ControllerBa
 
 [ApiController]
 [Route("api/admin/categories")]
+[EvictsCatalogCache]
 [Authorize(Roles = AppRoles.Admin)]
 public class AdminCategoriesController(AdminCatalogService catalog) : ControllerBase
 {

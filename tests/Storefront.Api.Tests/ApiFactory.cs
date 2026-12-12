@@ -42,6 +42,11 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Admin:Password", AdminPassword);
         builder.UseSetting("Payments:Stripe:WebhookSecret", WebhookSecret);
         builder.UseSetting("Jobs:Enabled", "false"); // BackgroundJobTests call MaintenanceService directly
+        // the other tests change the catalog straight in the database and share one IP: no cache and no real limits here;
+        // CachingTests and RateLimitTests turn them on in their own hosts
+        builder.UseSetting("Caching:CatalogSeconds", "0");
+        builder.UseSetting("RateLimits:AuthPerMinute", "100000");
+        builder.UseSetting("RateLimits:OrdersPerMinute", "100000");
     }
 
     /// <summary>A client over https (so Secure cookies are kept) that doesn't store cookies: tests send them by hand.</summary>

@@ -45,6 +45,11 @@ builder.Services.AddScoped<StripeWebhookService>();
 builder.Services.AddOptions<JobsOptions>().BindConfiguration(JobsOptions.Section).ValidateDataAnnotations().ValidateOnStart();
 builder.Services.AddScoped<MaintenanceService>();
 builder.Services.AddHostedService<MaintenanceJob>();
+
+// output caching for the catalog (Common/Caching.cs) and rate limits on sign-in and checkout (Common/RateLimits.cs)
+builder.Services.AddOptions<CachingOptions>().BindConfiguration(CachingOptions.Section).ValidateDataAnnotations().ValidateOnStart();
+builder.Services.AddOutputCache(o => o.AddPolicy(CatalogCachePolicy.Name, new CatalogCachePolicy()));
+builder.Services.AddStorefrontRateLimits();
 builder.Services.AddOptions<CheckoutOptions>().BindConfiguration(CheckoutOptions.Section);
 // one interface, one implementation picked here: swapping in Stripe is this line plus a new class.
 // Singleton because the fake keeps its charges in memory.
@@ -162,6 +167,8 @@ app.UseStaticFiles(staticFiles);
 app.UseCors();
 app.UseAuthentication(); // who are you? (reads the Bearer token)
 app.UseAuthorization();  // may you do this? ([Authorize] attributes)
+app.UseRateLimiter();    // after authentication: the orders limit counts per signed-in customer
+app.UseOutputCache();    // after the limiter, so a cached answer still counts against a limit if one applies
 app.MapControllers();
 // liveness never touches the database: something pinging it every minute would keep the free database awake
 // and spend its monthly allowance. Readiness does check it, for CI's smoke test after a deploy.
