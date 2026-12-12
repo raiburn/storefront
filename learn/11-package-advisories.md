@@ -20,6 +20,8 @@ dotnet list package --vulnerable --include-transitive
 
 Without `--include-transitive` you only see packages the `.csproj` names, which would have hidden the high-severity one here.
 
+In this repo the warnings are errors: CI builds with `dotnet build -warnaserror` (`.github/workflows/ci.yml`). The day an advisory is published, every open PR goes red, even ones that didn't touch packages. PR #9 failed that way on 2026-12-11. That's the point: nothing merges on top of a known vulnerability.
+
 ## 2. Direct and transitive
 - **Direct:** `Microsoft.AspNetCore.Identity.EntityFrameworkCore` is a `<PackageReference>` in our csproj. To fix it, raise the version: 10.0.15 → 10.0.16.
 - **Transitive:** we never asked for `Microsoft.Bcl.Cryptography`. To find out who did:

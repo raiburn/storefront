@@ -22,4 +22,4 @@ A fix with no behaviour change, so it skips 01-spec and 02-data (CLAUDE.md, "A b
 
 ## Open items
 - Drop the Bcl.Cryptography pin once Microsoft.IdentityModel depends on a fixed version (`dotnet nuget why src/Storefront.Api Microsoft.Bcl.Cryptography` shows it).
-- CI doesn't fail on advisories yet; restore prints them as warnings only. Making NU1903 (high) an error would catch the next one, but it would also fail unrelated PRs the day an advisory is published. That's Oscar's call.
+- CI already fails on advisories: `dotnet build -warnaserror` turns NU1902/NU1903 into errors. That's how this surfaced in CI. PR #9 failed with them on 2026-12-11 even though `main` was green before the advisories were published. So a new advisory can turn any open PR red overnight, and the fix is a PR like this one.
