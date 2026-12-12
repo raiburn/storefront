@@ -16,6 +16,6 @@ If Mexico Central doesn't offer the free SQL offer or F1, run `LOCATION=southcen
 
 ## Open
 - **Not yet run against real Azure.** `setup.sh`, the Bicep and the Deploy workflow haven't run, because that needs Oscar's subscription. Expect small fixes on the first run (API versions, region availability, how long role assignments take to apply).
-- Known advisories already on `main`: `Microsoft.AspNetCore.Identity.EntityFrameworkCore` 10.0.15 (moderate) and `Microsoft.Bcl.Cryptography` 10.0.2 (high, through JwtBearer). Fix them in a separate PR: check for a 10.0.x patch, or pin `Microsoft.Bcl.Cryptography` to a fixed version.
+- The package advisories that were on `main` were fixed in #10 (see `stages/03-api/output/package-advisories.md`).
 - Stripe webhooks: next, now that there will be a public URL.
 - Exercise in lesson 10: JSON health output.
