@@ -1,3 +1,13 @@
 @import "@stylhero/ui/tokens.css";
 @import "@stylhero/ui/components.css";
 @import "@stylhero/ui/base.css";
+
+/*
+ * Stylhero gap (found in the phone-width check, 2026-12-12): .sh-table-wrap scrolls wide tables sideways, but it
+ * isn't a positioned element, so absolutely positioned children (.sh-visually-hidden labels in table cells) escape
+ * its overflow clip and widen the whole page on a phone. Making the wrapper their containing block keeps them in.
+ * Remove once Stylhero sets this itself.
+ */
+.sh-table-wrap {
+  position: relative;
+}
