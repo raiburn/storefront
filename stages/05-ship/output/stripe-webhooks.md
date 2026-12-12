@@ -16,5 +16,5 @@ This needs the Stripe CLI and his sign-in:
 
 ## Open
 - **The production webhook endpoint** is registered in Stripe's dashboard with the Azure deploy (January). `setup.sh` gains a prompt for its secret, stored as `Payments--Stripe--WebhookSecret` in Key Vault.
-- **Refunding unmatched payments** after 15 minutes: the next feature, the background job.
+- **Refunding unmatched payments** after 15 minutes: done by the background job (`stages/03-api/output/background-jobs.md`).
 - Exercise in lesson 12: log `payment_intent.payment_failed`.

@@ -13,6 +13,7 @@ using Storefront.Api.Catalog;
 using Storefront.Api.Common;
 using Storefront.Api.Inventory;
 using Storefront.Api.Orders;
+using Storefront.Api.Jobs;
 using Storefront.Api.Payments;
 using Storefront.Api.Data;
 
@@ -39,6 +40,11 @@ builder.Services.AddScoped<InventoryService>();
 builder.Services.AddScoped<CartService>();
 builder.Services.AddScoped<OrderService>();
 builder.Services.AddScoped<StripeWebhookService>();
+
+// background work: old guest carts, payments with no order (Jobs/). On by default; tests turn it off
+builder.Services.AddOptions<JobsOptions>().BindConfiguration(JobsOptions.Section).ValidateDataAnnotations().ValidateOnStart();
+builder.Services.AddScoped<MaintenanceService>();
+builder.Services.AddHostedService<MaintenanceJob>();
 builder.Services.AddOptions<CheckoutOptions>().BindConfiguration(CheckoutOptions.Section);
 // one interface, one implementation picked here: swapping in Stripe is this line plus a new class.
 // Singleton because the fake keeps its charges in memory.

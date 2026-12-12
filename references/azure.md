@@ -11,7 +11,7 @@ GitHub Actions ──OIDC──► Deploy workflow: migration bundle → grant-a
 ```
 
 ## Free limits and what happens at them
-- **App Service F1:** 60 CPU minutes a day and 1 GB RAM. The app sleeps when idle (no Always On), so the first request after that takes a few seconds. No custom domain with TLS, and no deployment slots.
+- **App Service F1:** 60 CPU minutes a day and 1 GB RAM. The app sleeps when idle (no Always On), so the first request after that takes a few seconds. No custom domain with TLS, and no deployment slots. The background job (`Jobs/`) sleeps with the app, so carts are cleaned and orphan charges refunded on the next visit.
 - **SQL free offer:** each month, 100,000 vCore seconds, 32 GB of data and 32 GB of backups. It pauses after 60 idle minutes and wakes on the next connection (up to about a minute; EF retries error 40613). When the month's allowance runs out it **pauses until next month** (`freeLimitExhaustionBehavior: AutoPause`), so it never bills. Each wake costs at least an hour at 0.5 vCore, which is 1,800 vCore seconds, so roughly 55 wake-ups a month. Don't point an uptime monitor at `/api/health/ready`; use `/api/health`.
 - **Key Vault:** billed per 10,000 operations. The app reads secrets once at startup, so it's effectively $0.
 - **Budget:** $1 a month, with an email on any spend.
