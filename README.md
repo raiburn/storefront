@@ -28,6 +28,7 @@ A full stack online store: an **ASP.NET Core** Web API on **SQL Server** with **
 - [x] Storefront screens for cart, checkout and order history
 - [x] Stripe payments (Payment Element, 3-D Secure, refunds; fake gateway for tests and CI)
 - [x] Stripe webhooks: signed and handled once; refunds made in Stripe cancel the order, disputes block shipping, orphan charges are recorded
+- [x] Background jobs: old guest carts deleted, orphan charges refunded after 15 minutes; a `BackgroundService` with an SQL Server lock against double runs
 - [ ] Deploy to Azure (App Service, Azure SQL free offer, Key Vault, managed identity, GitHub OIDC, Bicep): built, live once `deploy/azure/setup.sh` has run
 
 ## Run it locally

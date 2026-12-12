@@ -1,6 +1,6 @@
 # Spec: background jobs (guest-cart cleanup and orphan refunds)
 
-Status: **waiting for Oscar's answers** to the open questions.
+Status: **approved 2026-12-12**.
 
 ## Goal
 Two pieces of work don't belong to any request, so nothing does them today:
@@ -20,7 +20,7 @@ This feature adds a **background job inside the API**: a .NET `BackgroundService
 6. The job runs **once shortly after startup, then every N minutes** (`Jobs:IntervalMinutes`, default 15). `Jobs:Enabled=false` turns it off; tests do that, and call each step directly.
 7. An exception in one run is logged and the next run happens as usual. Since .NET 6, an unhandled exception in a `BackgroundService` **stops the whole API** by default, so this is a real rule, not a nicety.
 8. Shutting the API down stops the job promptly: the `CancellationToken` from the host reaches every query and HTTP call.
-9. See question 2: never two runs at the same moment across instances.
+9. Never two runs at the same moment across instances: each run first takes an SQL Server application lock (`sp_getapplock`, session-owned, no wait). A run that can't get it skips its turn.
 
 ## Data
 - No new tables.
@@ -28,7 +28,7 @@ This feature adds a **background job inside the API**: a .NET `BackgroundService
 - The refund query uses the filtered index on `UnmatchedPayments.CreatedAt` from the webhooks feature.
 
 ## API
-No new endpoints, unless question 3 picks the admin list.
+No new endpoints.
 
 Inside:
 - `Jobs/MaintenanceJob.cs`: the `BackgroundService` loop, using `PeriodicTimer`.
@@ -36,7 +36,7 @@ Inside:
 - `Jobs/JobsOptions.cs`: the configuration.
 
 ## Screens
-None, unless question 3 picks the admin list.
+None. Refunded orphans are logged as warnings (decision 3).
 
 ## Out of scope
 - A job scheduler library (Hangfire, Quartz), cron expressions, a jobs dashboard.
@@ -65,5 +65,11 @@ None, unless question 3 picks the admin list.
 - **Scopes outside a request:** a singleton can't take a scoped `DbContext`, so it uses `IServiceScopeFactory` and makes a scope per run.
 - **Cancellation from the host** (`stoppingToken`), and why the loop catches `OperationCanceledException` only in that case.
 - **Set-based deletes** with `ExecuteDeleteAsync`, and cascades to cart items.
-- **Application locks in SQL Server** (if question 2 says so).
+- **Application locks in SQL Server** (`sp_getapplock`).
 - **`TimeProvider`** in a job: "now" is injected, so tests decide what "30 days ago" means.
+
+## Decisions
+Answered by Oscar on 2026-12-12:
+1. The job runs **inside the API** as a `BackgroundService`.
+2. **An SQL Server application lock** keeps two copies from running at once (rule 9).
+3. Refunded orphans are **logged only**; there's no admin screen.

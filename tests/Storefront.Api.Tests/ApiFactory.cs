@@ -41,6 +41,7 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Admin:Email", AdminEmail);
         builder.UseSetting("Admin:Password", AdminPassword);
         builder.UseSetting("Payments:Stripe:WebhookSecret", WebhookSecret);
+        builder.UseSetting("Jobs:Enabled", "false"); // BackgroundJobTests call MaintenanceService directly
     }
 
     /// <summary>A client over https (so Secure cookies are kept) that doesn't store cookies: tests send them by hand.</summary>
