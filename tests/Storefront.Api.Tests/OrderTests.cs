@@ -83,7 +83,7 @@ public class OrderTests(ApiFactory api) : OrderTestBase(api)
         Assert.Equal((10, 2), await Stock(a));
         Assert.Equal((5, 1), await Stock(b));
         Assert.Empty((await me.Quote()).Cart.Items);
-        Assert.Single(Gateway.Charges, c => c.Amount == 57.5m && c.Last4 == "4242");
+        Assert.Single(Gateway.Charges, c => c.Amount == 57.5m && c.Source == new PaymentSource.Method(FakePaymentGateway.Visa));
     }
 
     [Fact]
@@ -137,33 +137,22 @@ public class OrderTests(ApiFactory api) : OrderTestBase(api)
     // ---- rule 6: declined payments ----
 
     [Theory]
-    [InlineData(FakePaymentGateway.DeclinedCard, "Your card was declined.")]
-    [InlineData(FakePaymentGateway.InsufficientFundsCard, "Your card has insufficient funds.")]
-    [InlineData("5555555555554444", "This is a test store. Use card 4242 4242 4242 4242 (approves) or 4000 0000 0000 0002 (declines).")]
-    public async Task A_declined_card_is_a_402_and_nothing_is_kept(string number, string reason)
+    [InlineData(FakePaymentGateway.Declined, "Your card was declined.")]
+    [InlineData(FakePaymentGateway.InsufficientFunds, "Your card has insufficient funds.")]
+    [InlineData(FakePaymentGateway.ExpiredCard, "Your card has expired.")]
+    [InlineData("pm_card_unknown", "This is a test store. Choose one of the test outcomes.")]
+    public async Task A_declined_card_is_a_402_and_nothing_is_kept(string paymentMethodId, string reason)
     {
         var sku = await Stocked(10);
         var me = await NewCustomer();
         await me.Add(sku, 2);
 
-        var res = await me.Place(45m, card: Card(number));
+        var res = await me.Place(45m, payment: Pay(paymentMethodId));
         Assert.Equal(HttpStatusCode.PaymentRequired, res.StatusCode);
         Assert.Equal(reason, await Title(res));
         Assert.Equal((10, 0), await Stock(sku)); // the reservation rolled back
         Assert.Equal(2, (await me.Quote()).Cart.ItemCount);
         Assert.Equal(0, (await me.Get<PagedResult<OrderSummaryDto>>("/api/orders")).TotalCount);
-    }
-
-    [Fact]
-    public async Task An_expired_card_is_declined()
-    {
-        var sku = await Stocked(10);
-        var me = await NewCustomer();
-        await me.Add(sku, 1);
-
-        var res = await me.Place(25m, card: new { number = FakePaymentGateway.ApprovedCard, expMonth = 1, expYear = 2020, cvc = "123" });
-        Assert.Equal(HttpStatusCode.PaymentRequired, res.StatusCode);
-        Assert.Equal("Your card has expired.", await Title(res));
     }
 
     // ---- rule 7: idempotency ----
@@ -206,7 +195,7 @@ public class OrderTests(ApiFactory api) : OrderTestBase(api)
     public async Task An_order_needs_an_idempotency_key()
     {
         var me = await NewCustomer();
-        var res = await me.Send(HttpMethod.Post, "/api/orders", new { address = Address(), payment = Card(), expectedTotal = 25m });
+        var res = await me.Send(HttpMethod.Post, "/api/orders", new { address = Address(), payment = Pay(), expectedTotal = 25m });
 
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
         var problem = await res.Content.ReadFromJsonAsync<ValidationProblemDetails>();
@@ -214,15 +203,15 @@ public class OrderTests(ApiFactory api) : OrderTestBase(api)
     }
 
     [Fact]
-    public async Task The_address_and_card_are_validated()
+    public async Task The_address_and_payment_are_validated()
     {
         var me = await NewCustomer();
         var res = await me.Send(HttpMethod.Post, "/api/orders",
-            new { address = Address(fullName: " "), payment = new { number = "abc", expMonth = 13, expYear = 2030, cvc = "1" }, expectedTotal = 25m }, "k");
+            new { address = Address(fullName: " "), payment = new { paymentMethodId = "4242 4242" }, expectedTotal = 25m }, "k");
 
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
         var problem = await res.Content.ReadFromJsonAsync<ValidationProblemDetails>();
-        Assert.Superset(new HashSet<string> { "Address.FullName", "Payment.Number", "Payment.ExpMonth", "Payment.Cvc" }, problem!.Errors.Keys.ToHashSet());
+        Assert.Superset(new HashSet<string> { "Address.FullName", "Payment.PaymentMethodId" }, problem!.Errors.Keys.ToHashSet());
     }
 
     // ---- rule 5: racing for the last unit ----

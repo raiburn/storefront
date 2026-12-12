@@ -10,7 +10,7 @@ A full stack online store: an **ASP.NET Core** Web API on **SQL Server** with **
 - **Accounts**: sign up and sign in with ASP.NET Core Identity on SQL Server; 15-minute JWT access tokens plus 14-day refresh tokens in an HttpOnly cookie, stored hashed and rotated on every use, with replay detection; lockout after 5 failed attempts; Customer and Admin roles; admin user management. The first admin comes from configuration (`seed-admin`).
 - **Almacén (inventory)**: several warehouses with one that ships online orders; stock per variant per almacén (on hand, reserved, available, reorder point); receipts, issues, physical-count adjustments and transfers, each written to an insert-only ledger with the admin who did it. Optimistic concurrency (`rowversion`) so two people can't oversell the same units; lost races get a 409, never a wrong number.
 - **Cart**: guest carts (HttpOnly cookie) and customer carts in SQL Server; signing in merges the guest cart into the account in one transaction, capping lines at 10 and at stock. Every read re-checks today's price and stock and flags lines that are discontinued, sold out or short; the subtotal is decimal math on the server.
-- **Checkout and orders**: signed-in customers place an order with a shipping address and a card (a fake payment gateway behind an interface, with Stripe's test numbers). One transaction reserves stock in the shipping almacén with conditional updates (two shoppers can't get the last unit), saves the order with a copy of what was bought, charges and empties the cart; any failure undoes it all and refunds. Idempotency keys make retries safe. Order numbers (`SF-100001`) come from a SQL Server sequence. Customers see their order history and can cancel an unshipped order, which releases the stock and refunds. Flat $5 shipping, free from $75.
+- **Checkout and orders**: signed-in customers place an order with a shipping address and pay through **Stripe** (the Payment Element in the page, so card numbers never reach our server; 3-D Secure supported, and the charge is confirmed on the server inside the order's transaction). Without Stripe keys, a fake gateway answers to Stripe's test payment methods, which is what tests and CI use. One transaction reserves stock in the shipping almacén with conditional updates (two shoppers can't get the last unit), saves the order with a copy of what was bought, charges and empties the cart; any failure undoes it all and refunds. Idempotency keys make retries safe. Order numbers (`SF-100001`) come from a SQL Server sequence. Customers see their order history and can cancel an unshipped order, which releases the stock and refunds. Flat $5 shipping, free from $75.
 - **Admin catalog**: admins create and edit products (slug made from the name, accents stripped), variants (SKU, name, price) and categories. Nothing is deleted: products and variants are retired, and the shop and carts treat a retired variant as unavailable. New products start hidden and need an active variant to go live. A SKU can be corrected until it has stock movements or orders. Edits carry the row's `rowversion`, so a second admin saving an old copy gets a 409 instead of overwriting. Formats and uniqueness are enforced by the database too, so even a race ends as a 409.
 - **Admin orders**: admins list every customer's orders (filter by status, search by number or email) and ship one: in one transaction each line's reservation becomes an `Issue` movement in the ledger (on hand and reserved drop together, with the order number as reference and the admin as author), with optional carrier and tracking shown to the customer. The store can cancel a paid order with a reason. A customer cancelling while an admin ships can't both win: the order's `rowversion` makes one a 409, and the stock stays consistent.
 - **Storefront (web/)**: React + TypeScript + Vite with the [Stylhero](https://github.com/raiburn/stylhero) design system: catalog with search, filters, sorting and paging, product pages with a variant picker and add to cart, a cart page, checkout, order history and order detail with cancel, sign in, create account, an admin users screen, and an admin inventory screen (stock with low-stock filter, almacenes, movement ledger, a movement drawer and a transfer dialog), with React Router. Vitest + Testing Library tests.
@@ -26,6 +26,7 @@ A full stack online store: an **ASP.NET Core** Web API on **SQL Server** with **
 - [x] Admin: orders (list, ship with the stock issued in the ledger, cancel for the store)
 - [x] Admin: products, variants and categories (retire instead of delete, SKU locks once used, version-checked edits)
 - [x] Storefront screens for cart, checkout and order history
+- [x] Stripe payments (Payment Element, 3-D Secure, refunds; fake gateway for tests and CI)
 - [ ] Deploy to AWS (Lambda + API Gateway, RDS SQL Server, S3 + CloudFront)
 
 ## Run it locally
@@ -41,6 +42,10 @@ dotnet user-secrets set "ConnectionStrings:Store" \
 dotnet user-secrets set "Jwt:SigningKey" "<48+ random characters>" -p src/Storefront.Api
 dotnet user-secrets set "Admin:Email" "admin@storefront.local" -p src/Storefront.Api
 dotnet user-secrets set "Admin:Password" "<a password>" -p src/Storefront.Api
+# optional: real Stripe in test mode (without these, checkout uses the fake gateway's test outcomes)
+dotnet user-secrets set "Payments:Provider" "Stripe" -p src/Storefront.Api
+dotnet user-secrets set "Payments:Stripe:SecretKey" "sk_test_..." -p src/Storefront.Api
+dotnet user-secrets set "Payments:Stripe:PublishableKey" "pk_test_..." -p src/Storefront.Api
 dotnet run --project src/Storefront.Api   # applies migrations, loads a sample catalog and creates the admin
 ```
 
@@ -85,8 +90,9 @@ cd web && npm test          # Vitest
 | POST | `/api/cart/items` | `{ sku, quantity }`: add, or add to the existing line; 409 if over 10 or over stock |
 | PUT | `/api/cart/items/{sku}` | `{ quantity }`; 0 removes |
 | DELETE | `/api/cart/items/{sku}` · `/api/cart` | Remove a line (idempotent) · clear |
+| GET | `/api/checkout/payment-config` | Anonymous: `{ provider: fake \| stripe, publishableKey, testMode }`, which payment form to show (never the secret key) |
 | GET | `/api/checkout/quote` | Signed in: the cart with subtotal, shipping and total, and whether it can be ordered |
-| POST | `/api/orders` | Signed in, `Idempotency-Key` header: `{ address, payment, expectedTotal }` → 201 (200 for a repeated key); 402 declined, 409 empty cart / problems / total changed / sold out |
+| POST | `/api/orders` | Signed in, `Idempotency-Key` header: `{ address, payment: { paymentMethodId } or { paymentIntentId }, expectedTotal }` → 201 (200 for a repeated key); 402 declined, or `{ requiresAction, paymentIntentId, clientSecret }` for 3-D Secure; 503 payments unavailable; 409 empty cart / problems / total changed / sold out |
 | GET | `/api/orders` · `/api/orders/{number}` | Signed in: your orders, newest first · one order with lines, address and timeline (404 if not yours) |
 | POST | `/api/orders/{number}/cancel` | Signed in: cancel a paid order; releases stock and refunds; 409 otherwise |
 | GET | `/api/admin/orders` | Admin: every customer's orders, newest first; `?status=` and `?q=` (order number or email), paged |
@@ -115,7 +121,7 @@ src/Storefront.Api/
   Inventory/    almacenes, stock levels, movements and transfers
   Carts/        guest and customer carts
   Orders/       checkout, orders, shipping rules
-  Payments/     the payment gateway interface and the fake gateway
+  Payments/     the payment gateway interface, Stripe and fake gateways, payment options
   Common/       shared error handling and helpers
   Controllers/  HTTP endpoints
 tests/Storefront.Api.Tests/   integration tests against SQL Server

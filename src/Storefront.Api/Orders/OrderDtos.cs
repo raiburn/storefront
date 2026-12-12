@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using Storefront.Api.Carts;
 using Storefront.Api.Data;
 
@@ -18,14 +19,29 @@ public record AddressDto(
     [Required, StringLength(100)] string Country,
     [Required, StringLength(30), RegularExpression(@"^\+?[\d\s\-().]{7,30}$", ErrorMessage = "Use a phone number with digits.")] string Phone);
 
-public record CardDto(
-    [Required, RegularExpression(@"^[\d ]{12,23}$", ErrorMessage = "Use the card number's digits.")] string Number,
-    [Range(1, 12)] int ExpMonth,
-    [Range(2000, 2100)] int ExpYear,
-    [Required, RegularExpression(@"^\d{3,4}$", ErrorMessage = "Use the 3 or 4 digits on the back.")] string Cvc);
+/// <summary>
+/// How the order is paid: a payment method Stripe.js made from the card (<c>pm_…</c>), or, after 3-D Secure, the
+/// payment that waited for the bank (<c>pi_…</c>). Never card numbers: an unknown field (say "number") is a 400,
+/// so a page that still sends card data fails loudly instead of the API quietly ignoring it.
+/// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public record PaymentDto(
+    [RegularExpression(@"^pm_[A-Za-z0-9_]{1,200}$", ErrorMessage = "Use a payment method id from Stripe (pm_…).")] string? PaymentMethodId,
+    [RegularExpression(@"^pi_[A-Za-z0-9_]{1,200}$", ErrorMessage = "Use a payment id from Stripe (pi_…).")] string? PaymentIntentId) : IValidatableObject
+{
+    /// <summary>Runs after the attributes pass: rules about two fields together.</summary>
+    public IEnumerable<ValidationResult> Validate(ValidationContext context)
+    {
+        if ((PaymentMethodId is null) == (PaymentIntentId is null))
+            yield return new ValidationResult("Send either a paymentMethodId or a paymentIntentId.", [nameof(PaymentMethodId)]);
+    }
+}
 
 /// <summary>ExpectedTotal is the total the shopper was shown; if the server's differs, nothing happens (409).</summary>
-public record PlaceOrderRequest([Required] AddressDto Address, [Required] CardDto Payment, [Range(0, 1_000_000)] decimal ExpectedTotal);
+public record PlaceOrderRequest([Required] AddressDto Address, [Required] PaymentDto Payment, [Range(0, 1_000_000)] decimal ExpectedTotal);
+
+/// <summary>Which payment form the checkout page shows. The secret key never leaves the server.</summary>
+public record PaymentConfigDto(string Provider, string? PublishableKey, bool TestMode);
 
 public record OrderLineDto(string Sku, string ProductName, string VariantName, string? ProductSlug, decimal UnitPrice, int Quantity, decimal LineTotal);
 
@@ -59,7 +75,7 @@ public record AdminOrderSummaryDto(string Number, OrderStatus Status, DateTime P
 /// The customer's view of the order, wrapped with what only the store sees. Composition instead of copying
 /// OrderDto's twenty fields: the web app reuses its order components on `order`.
 /// </summary>
-public record AdminOrderDto(OrderDto Order, string CustomerEmail, string Warehouse, string? PaymentId, string? RefundId, bool CanShip);
+public record AdminOrderDto(OrderDto Order, string CustomerEmail, string Warehouse, string? PaymentId, string? PaymentUrl, string? RefundId, bool CanShip);
 
 /// <summary>Both optional: a blank value is stored as no value.</summary>
 public record ShipOrderRequest(

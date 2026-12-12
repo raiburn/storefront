@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useCallback, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { Alert, Button, Card, Divider, EmptyState, Input, Skeleton, Stack, Text } from "@stylhero/ui";
 import { ShoppingBag } from "lucide-react";
@@ -7,7 +7,8 @@ import { useCart } from "../cart/CartProvider";
 import { formatPrice } from "../catalog/api";
 import { problemMessage, useApi } from "../inventory/api";
 import { SummaryRow } from "./SummaryRow";
-import { ordersApi, parseExpiry, type Address, type CheckoutQuote } from "./api";
+import { actionNeeded, ordersApi, type Address, type CheckoutQuote, type Order, type PaymentConfig, type PaymentInput } from "./api";
+import { PaymentFields, type PaymentDriver } from "./payment";
 
 type AddressField = keyof Address;
 
@@ -24,7 +25,7 @@ const addressFields: { name: AddressField; label: string; autoComplete: string; 
 
 const emptyAddress: Address = { fullName: "", line1: "", line2: "", city: "", state: "", postalCode: "", country: "Mexico", phone: "" };
 
-/** Server field names ("Address.FullName", "Payment.Number") → this form's fields ("fullName", "number"). */
+/** Server field names ("Address.FullName") → this form's fields ("fullName"). */
 function fieldErrors(e: unknown): Record<string, string> {
   const errors = e instanceof HttpError ? (e.body as { errors?: Record<string, string[]> } | undefined)?.errors : undefined;
   const out: Record<string, string> = {};
@@ -37,16 +38,21 @@ function fieldErrors(e: unknown): Record<string, string> {
 
 export function CheckoutPage() {
   const { data: quote, error: loadError, reload } = useApi<CheckoutQuote>("/api/checkout/quote");
+  const { data: paymentConfig, error: paymentConfigError } = useApi<PaymentConfig>("/api/checkout/payment-config");
   const { reload: reloadCart } = useCart();
   const navigate = useNavigate();
 
   const [address, setAddress] = useState<Address>(emptyAddress);
-  const [card, setCard] = useState({ number: "", expiry: "", cvc: "" });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [placing, setPlacing] = useState(false);
   // one key per attempt: a retry of the same request (lost connection) must not make a second order
   const [key, setKey] = useState(() => crypto.randomUUID());
+  // the payment form hands us its driver when it's ready; a ref, because changing it needn't re-render
+  const payment = useRef<PaymentDriver | null>(null);
+  const onPaymentReady = useCallback((driver: PaymentDriver | null) => {
+    payment.current = driver;
+  }, []);
 
   if (loadError) return <Alert tone="danger">{loadError}</Alert>;
   if (!quote) return <Skeleton variant="rect" height={320} />;
@@ -62,9 +68,6 @@ export function CheckoutPage() {
   const validate = () => {
     const found: Record<string, string> = {};
     for (const f of addressFields) if (!f.optional && !(address[f.name] ?? "").trim()) found[f.name] = `Enter your ${f.label.toLowerCase()}.`;
-    if (!/^[\d ]{12,23}$/.test(card.number.trim())) found.number = "Enter the card number.";
-    if (!parseExpiry(card.expiry)) found.expiry = "Use MM/YY, like 12/28.";
-    if (!/^\d{3,4}$/.test(card.cvc.trim())) found.cvc = "Enter the 3 or 4 digits on the back.";
     return found;
   };
 
@@ -75,14 +78,36 @@ export function CheckoutPage() {
     setErrors(found);
     if (Object.keys(found).length > 0) return;
 
-    const expiry = parseExpiry(card.expiry)!;
+    const driver = payment.current;
+    if (!driver) {
+      setError("The payment form is still loading. Try again in a moment.");
+      return;
+    }
     setPlacing(true);
     try {
-      const order = await ordersApi.place(key, {
-        address: { ...address, line2: address.line2?.trim() || null },
-        payment: { number: card.number.trim(), expMonth: expiry.month, expYear: expiry.year, cvc: card.cvc.trim() },
-        expectedTotal: quote.total,
-      });
+      const collected = await driver.collect();
+      if ("error" in collected) {
+        setError(collected.error);
+        return;
+      }
+      const place = (pay: PaymentInput) =>
+        ordersApi.place(key, { address: { ...address, line2: address.line2?.trim() || null }, payment: pay, expectedTotal: quote.total });
+
+      let order: Order;
+      try {
+        order = await place({ paymentMethodId: collected.paymentMethodId });
+      } catch (err) {
+        // 3-D Secure: nothing was kept yet. Show the bank's check, then place the same order again with that payment.
+        const action = actionNeeded(err);
+        if (!action) throw err;
+        const confirmed = await driver.authenticate(action.clientSecret);
+        if ("error" in confirmed) {
+          setKey(crypto.randomUUID());
+          setError(confirmed.error);
+          return;
+        }
+        order = await place({ paymentIntentId: action.paymentIntentId }); // same key: the same attempt, finished
+      }
       reloadCart(); // the order emptied it
       navigate(`/orders/${order.number}`, { replace: true, state: { placed: true } });
     } catch (err) {
@@ -126,16 +151,13 @@ export function CheckoutPage() {
               </Stack>
             </Card>
             <Card title="Payment" titleAs="h2">
-              <Stack gap={3}>
-                <Alert tone="info">
-                  This is a test store. Card 4242 4242 4242 4242 is approved and 4000 0000 0000 0002 is declined. Use any future date and any CVC.
-                </Alert>
-                <Input label="Card number" inputMode="numeric" autoComplete="cc-number" value={card.number} onChange={(e) => setCard({ ...card, number: e.target.value })} error={errors.number} required />
-                <Stack direction="row" gap={3} wrap>
-                  <Input label="Expiry (MM/YY)" autoComplete="cc-exp" placeholder="12/28" value={card.expiry} onChange={(e) => setCard({ ...card, expiry: e.target.value })} error={errors.expiry ?? errors.expMonth ?? errors.expYear} required />
-                  <Input label="CVC" inputMode="numeric" autoComplete="cc-csc" value={card.cvc} onChange={(e) => setCard({ ...card, cvc: e.target.value })} error={errors.cvc} required />
-                </Stack>
-              </Stack>
+              {paymentConfigError ? (
+                <Alert tone="danger">{paymentConfigError}</Alert>
+              ) : !paymentConfig ? (
+                <Skeleton variant="rect" height={120} />
+              ) : (
+                <PaymentFields config={paymentConfig} amount={quote.total} currency={quote.currency} onReady={onPaymentReady} />
+              )}
             </Card>
           </Stack>
 

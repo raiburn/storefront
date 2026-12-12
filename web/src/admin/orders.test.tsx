@@ -13,7 +13,7 @@ const summary = (over: Partial<AdminOrderSummary> = {}): AdminOrderSummary => ({
 });
 
 const adminOrder = (over: Partial<AdminOrder> = {}): AdminOrder => ({
-  order: order(), customerEmail: "ana@example.com", warehouse: "MAIN", paymentId: "fake_ch_1", refundId: null, canShip: true, ...over,
+  order: order(), customerEmail: "ana@example.com", warehouse: "MAIN", paymentId: "fake_ch_1", paymentUrl: null, refundId: null, canShip: true, ...over,
 });
 
 const signedInAdmin = { "POST /api/auth/refresh": authFor(admin) };
@@ -83,6 +83,14 @@ describe("admin order page", () => {
     expect(screen.getByText("MAIN")).toBeInTheDocument();
     expect(screen.getByText("fake_ch_1")).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Items in this order" })).toBeInTheDocument();
+  });
+
+  it("links a Stripe payment to Stripe's dashboard", async () => {
+    const url = "https://dashboard.stripe.com/test/payments/pi_123";
+    mockApi({ ...signedInAdmin, "/api/admin/orders/SF-100001": adminOrder({ paymentId: "pi_123", paymentUrl: url }) });
+    renderApp("/admin/orders/SF-100001");
+
+    expect(await screen.findByRole("link", { name: /Open the payment in Stripe/ })).toHaveAttribute("href", url);
   });
 
   it("marks the order shipped with tracking and shows the result", async () => {

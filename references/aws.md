@@ -21,7 +21,7 @@ Browser ──► CloudFront + S3 (React build)
 ## Steps when we go live
 
 1. RDS for SQL Server (Express edition is the cheapest), in a private subnet. The Lambda needs VPC access to reach it, which the template will gain then (`VpcConfig`).
-2. A Secrets Manager secret `{"Store": "Server=...;Database=Storefront;User Id=...;Password=...;Encrypt=True", "JwtSigningKey": "<48+ random characters>"}`.
+2. A Secrets Manager secret `{"Store": "Server=...;Database=Storefront;User Id=...;Password=...;Encrypt=True", "JwtSigningKey": "<48+ random characters>", "StripeSecretKey": "sk_...", "StripePublishableKey": "pk_..."}`. Stripe also needs `Payments__Provider=Stripe` (and, once there is a public URL, a webhook signing secret).
    After migrations, CI runs `dotnet Storefront.Api.dll seed-admin` once with `Admin__Email`/`Admin__Password` to create the first admin.
 3. `sam build && sam deploy --guided` from this folder, with the secret's ARN and the web origin.
 4. CI deploys with GitHub OIDC (a role to assume, no stored AWS keys), the same idea as Stylhero's npm publishing.
