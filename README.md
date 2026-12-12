@@ -27,6 +27,7 @@ A full stack online store: an **ASP.NET Core** Web API on **SQL Server** with **
 - [x] Admin: products, variants and categories (retire instead of delete, SKU locks once used, version-checked edits)
 - [x] Storefront screens for cart, checkout and order history
 - [x] Stripe payments (Payment Element, 3-D Secure, refunds; fake gateway for tests and CI)
+- [x] Stripe webhooks: signed and handled once; refunds made in Stripe cancel the order, disputes block shipping, orphan charges are recorded
 - [ ] Deploy to Azure (App Service, Azure SQL free offer, Key Vault, managed identity, GitHub OIDC, Bicep): built, live once `deploy/azure/setup.sh` has run
 
 ## Run it locally
@@ -96,13 +97,14 @@ cd web && npm test          # Vitest
 | GET | `/api/orders` · `/api/orders/{number}` | Signed in: your orders, newest first · one order with lines, address and timeline (404 if not yours) |
 | POST | `/api/orders/{number}/cancel` | Signed in: cancel a paid order; releases stock and refunds; 409 otherwise |
 | GET | `/api/admin/orders` | Admin: every customer's orders, newest first; `?status=` and `?q=` (order number or email), paged |
-| GET | `/api/admin/orders/{number}` | Admin: the order plus customer, almacén, payment and refund ids |
-| POST | `/api/admin/orders/{number}/ship` | Admin, optional `{ carrier, trackingNumber }`: reservation → `Issue` movement per line; 409 if not paid or the reservation is gone |
-| POST | `/api/admin/orders/{number}/cancel` | Admin, `{ reason }`: release, refund, reason on the timeline; 409 if not paid |
+| GET | `/api/admin/orders/{number}` | Admin: the order plus customer, almacén, payment and refund ids, dispute and failed refund |
+| POST | `/api/admin/orders/{number}/ship` | Admin, optional `{ carrier, trackingNumber }`: reservation → `Issue` movement per line; 409 if not paid, disputed, or the reservation is gone |
+| POST | `/api/admin/orders/{number}/cancel` | Admin, `{ reason }`: release, refund, reason on the timeline; 409 if not paid or disputed |
 | GET · POST | `/api/admin/products` | Admin: all products (`categoryId`, `status`, `q`, paged) · create (inactive; slug from the name if blank) |
 | GET · PUT | `/api/admin/products/{id}` | Admin: one product with all variants, stock, `skuLocked` and `version` · edit with `version` (409 if stale) |
 | POST · PUT | `/api/admin/products/{id}/variants[/{variantId}]` | Admin: add a variant · edit one (SKU locked once used; `isActive` to retire) |
 | GET · POST · PUT · DELETE | `/api/admin/categories[/{id}]` | Admin: categories with product counts; delete only when empty |
+| POST | `/api/stripe/webhook` | Stripe only, checked by the `Stripe-Signature` header: refunds, disputes, failed refunds, payments with no order. 400 bad signature; 404 when no webhook secret is set |
 | GET | `/api/health` | Liveness (doesn't touch the database) |
 | GET | `/api/health/ready` | Readiness: the database answers |
 

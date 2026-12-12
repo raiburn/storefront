@@ -18,7 +18,7 @@ namespace Storefront.Api.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -394,6 +394,17 @@ namespace Storefront.Api.Data.Migrations
                         .HasColumnType("nchar(3)")
                         .IsFixedLength();
 
+                    b.Property<string>("DisputeId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("DisputeStatus")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateTime?>("DisputeUpdatedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("IdempotencyKey")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -412,6 +423,10 @@ namespace Storefront.Api.Data.Migrations
 
                     b.Property<DateTime>("PlacedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("RefundFailure")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
 
                     b.Property<string>("RefundId")
                         .HasMaxLength(100)
@@ -503,6 +518,10 @@ namespace Storefront.Api.Data.Migrations
                     b.HasIndex("Number")
                         .IsUnique();
 
+                    b.HasIndex("PaymentId")
+                        .IsUnique()
+                        .HasFilter("[PaymentId] IS NOT NULL");
+
                     b.HasIndex("WarehouseId");
 
                     b.HasIndex("Status", "PlacedAt");
@@ -515,6 +534,8 @@ namespace Storefront.Api.Data.Migrations
                     b.ToTable("Orders", t =>
                         {
                             t.HasCheckConstraint("CK_Orders_Amounts", "[Subtotal] >= 0 AND [ShippingCost] >= 0 AND [Total] = [Subtotal] + [ShippingCost]");
+
+                            t.HasCheckConstraint("CK_Orders_Dispute", "([DisputeId] IS NULL AND [DisputeStatus] IS NULL AND [DisputeUpdatedAt] IS NULL) OR ([DisputeId] IS NOT NULL AND [DisputeStatus] IS NOT NULL AND [DisputeUpdatedAt] IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_Orders_ShippedAt", "([Status] = 'Shipped' AND [ShippedAt] IS NOT NULL) OR ([Status] <> 'Shipped' AND [ShippedAt] IS NULL)");
                         });
@@ -812,6 +833,62 @@ namespace Storefront.Api.Data.Migrations
                     b.ToTable("StockMovements", t =>
                         {
                             t.HasCheckConstraint("CK_StockMovements_OnHandAfter", "[OnHandAfter] >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Storefront.Api.Data.StripeEvent", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("ReceivedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("StripeEvents");
+                });
+
+            modelBuilder.Entity("Storefront.Api.Data.UnmatchedPayment", b =>
+                {
+                    b.Property<string>("PaymentIntentId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("nchar(3)")
+                        .IsFixedLength();
+
+                    b.Property<string>("RefundId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime?>("ResolvedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("PaymentIntentId");
+
+                    b.HasIndex("CreatedAt")
+                        .HasFilter("[ResolvedAt] IS NULL");
+
+                    b.ToTable("UnmatchedPayments", t =>
+                        {
+                            t.HasCheckConstraint("CK_UnmatchedPayments_Refund", "[RefundId] IS NULL OR [ResolvedAt] IS NOT NULL");
                         });
                 });
 

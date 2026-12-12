@@ -22,6 +22,13 @@ public class StripeSettings
     /// <summary>Tests point this at stripe-mock. Empty means Stripe's real API.</summary>
     public string? ApiBase { get; set; }
     public int TimeoutSeconds { get; set; } = 20;
+    /// <summary>
+    /// <c>whsec_…</c>: the secret Stripe signs webhook events with (one per endpoint; <c>stripe listen</c> prints one
+    /// for local work). Empty turns POST /api/stripe/webhook off.
+    /// </summary>
+    public string? WebhookSecret { get; set; }
+
+    public bool WebhooksEnabled => !string.IsNullOrEmpty(WebhookSecret);
 
     public bool IsTestMode => SecretKey?.StartsWith("sk_test_", StringComparison.Ordinal) == true;
 }
@@ -34,10 +41,14 @@ public class PaymentsOptionsValidator : IValidateOptions<PaymentsOptions>
 {
     public ValidateOptionsResult Validate(string? name, PaymentsOptions options)
     {
-        if (options.Provider != PaymentProvider.Stripe) return ValidateOptionsResult.Success;
-
         var s = options.Stripe;
         var failures = new List<string>();
+        // checked for every provider: tests receive signed webhooks while orders go through the fake gateway
+        if (s.WebhooksEnabled && !s.WebhookSecret!.StartsWith("whsec_", StringComparison.Ordinal))
+            failures.Add("Payments:Stripe:WebhookSecret must be a Stripe webhook signing secret (whsec_…).");
+        if (options.Provider != PaymentProvider.Stripe)
+            return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
+
         if (s.SecretKey is not { } secret || !(secret.StartsWith("sk_test_", StringComparison.Ordinal) || secret.StartsWith("sk_live_", StringComparison.Ordinal)))
             failures.Add("Payments:Stripe:SecretKey must be a Stripe secret key (sk_test_… or sk_live_…). Set it with dotnet user-secrets.");
         if (s.PublishableKey is not { } publishable || !(publishable.StartsWith("pk_test_", StringComparison.Ordinal) || publishable.StartsWith("pk_live_", StringComparison.Ordinal)))

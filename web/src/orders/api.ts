@@ -62,11 +62,29 @@ export type Order = {
 
 export type OrderSummary = { number: string; status: OrderStatus; placedAt: string; itemCount: number; total: number; currency: string };
 
-/** Mirrors AdminOrderSummaryDto. */
-export type AdminOrderSummary = OrderSummary & { customerEmail: string };
+/** Mirrors AdminOrderSummaryDto. disputeStatus is Stripe's word; disputeOpen says the goods must be held. */
+export type AdminOrderSummary = OrderSummary & { customerEmail: string; disputeStatus: string | null; disputeOpen: boolean };
 
 /** Mirrors AdminOrderDto: the customer's view of the order, plus what only the store sees. */
-export type AdminOrder = { order: Order; customerEmail: string; warehouse: string; paymentId: string | null; paymentUrl: string | null; refundId: string | null; canShip: boolean };
+export type AdminOrder = {
+  order: Order;
+  customerEmail: string;
+  warehouse: string;
+  paymentId: string | null;
+  paymentUrl: string | null;
+  refundId: string | null;
+  canShip: boolean;
+  /** Set by Stripe's webhooks: a chargeback on this order's payment. */
+  disputeId: string | null;
+  disputeStatus: string | null;
+  disputeOpen: boolean;
+  disputeUrl: string | null;
+  /** Set when Stripe reports that the refund failed. */
+  refundFailure: string | null;
+};
+
+/** Stripe's "needs_response" → "needs response". */
+export const disputeLabel = (status: string) => status.replaceAll("_", " ");
 
 export const orderStatuses: OrderStatus[] = ["paid", "shipped", "cancelled"];
 

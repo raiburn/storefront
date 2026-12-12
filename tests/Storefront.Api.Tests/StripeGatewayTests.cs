@@ -159,6 +159,7 @@ public class StripeGatewayTests(StripeMock mock) : IClassFixture<StripeMock>
     [Theory]
     [InlineData("sk_test_1", "pi_1", "https://dashboard.stripe.com/test/payments/pi_1")]
     [InlineData("sk_live_1", "pi_1", "https://dashboard.stripe.com/payments/pi_1")]
+    [InlineData("sk_test_1", "du_1", "https://dashboard.stripe.com/test/disputes/du_1")]
     [InlineData("sk_test_1", "fake_ch_1", null)]
     public void Admins_get_a_link_to_the_payment_in_stripes_dashboard(string secretKey, string paymentId, string? url) =>
         Assert.Equal(url, new StripePaymentGateway(new HttpClient(), Settings(secretKey)).DashboardUrl(paymentId));
@@ -175,6 +176,22 @@ public class StripeGatewayTests(StripeMock mock) : IClassFixture<StripeMock>
     public void Stripe_needs_both_keys_from_the_same_mode(string provider, string? secretKey, string? publishableKey, bool valid)
     {
         var options = new PaymentsOptions { Provider = Enum.Parse<PaymentProvider>(provider), Stripe = new() { SecretKey = secretKey, PublishableKey = publishableKey } };
+        Assert.Equal(valid, new PaymentsOptionsValidator().Validate(null, options).Succeeded);
+    }
+
+    [Theory]
+    [InlineData("Fake", null, true)] // no secret: webhooks are off, which is allowed
+    [InlineData("Fake", "whsec_1", true)]
+    [InlineData("Stripe", "whsec_1", true)]
+    [InlineData("Fake", "sk_test_1", false)] // the API key pasted in the wrong place
+    [InlineData("Stripe", "we_1", false)] // the endpoint's id, not its secret
+    public void A_webhook_secret_must_be_a_signing_secret(string provider, string? webhookSecret, bool valid)
+    {
+        var options = new PaymentsOptions
+        {
+            Provider = Enum.Parse<PaymentProvider>(provider),
+            Stripe = new() { SecretKey = "sk_test_1", PublishableKey = "pk_test_1", WebhookSecret = webhookSecret },
+        };
         Assert.Equal(valid, new PaymentsOptionsValidator().Validate(null, options).Succeeded);
     }
 

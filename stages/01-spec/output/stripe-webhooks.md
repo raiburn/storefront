@@ -1,6 +1,6 @@
 # Spec: Stripe webhooks
 
-Status: **waiting for Oscar's answers** to the open questions.
+Status: **approved 2026-12-11**.
 
 ## Goal
 Today our API learns about a payment only while it's talking to Stripe: the charge at checkout and the refund on cancel. Anything that happens later, or outside our app, goes unnoticed:
@@ -91,7 +91,7 @@ Automated tests don't need the CLI: they sign payloads with a test secret, exact
 
 ## C#/.NET this teaches
 - **Reading the raw request body** in ASP.NET Core: the signature covers the exact bytes, so model binding can't be used.
-- **HMAC-SHA256 and constant-time comparison** (`CryptographicOperations.FixedTimeEquals`). We use Stripe.net's `EventUtility`, then read what it does and write the same in the tests to sign payloads.
+- **HMAC-SHA256 and constant-time comparison** (`CryptographicOperations.FixedTimeEquals`; Stripe.net has its own). We use Stripe.net's `EventUtility`, then read what it does and write the same in the tests to sign payloads.
 - **Idempotent consumers:**
   - at-least-once delivery;
   - a primary key as the dedupe, and catching SQL Server's duplicate-key error (2627) through `DbUpdateException`;
@@ -99,3 +99,10 @@ Automated tests don't need the CLI: they sign payloads with a test secret, exact
 - **Authentication without a user:** `[AllowAnonymous]` plus a signature, and why it isn't a security hole.
 - **Webhooks vs request/response:** what's "eventually consistent", and the race between a webhook and our own transaction (rule 8).
 - **Structured logging** with `ILogger` message templates (`{EventId}`, `{Type}`), so a log search finds an event.
+
+## Decisions
+Answered by Oscar on 2026-12-11:
+1. A full refund in the Stripe dashboard on a `Paid` order **cancels it** and releases its stock.
+2. Disputes are **recorded and block shipping** while open.
+3. Orphan charges are **refunded after 15 minutes** by the background job of the next feature; this feature records them.
+4. Without a webhook secret the **endpoint is off (404)** and the API still starts, with a warning.

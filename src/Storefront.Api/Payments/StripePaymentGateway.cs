@@ -93,10 +93,17 @@ public class StripePaymentGateway : IPaymentGateway
         return refund.Id;
     }
 
-    public string? DashboardUrl(string paymentId) =>
-        paymentId.StartsWith("pi_", StringComparison.Ordinal)
-            ? $"https://dashboard.stripe.com/{(_settings.IsTestMode ? "test/" : "")}payments/{paymentId}"
-            : null;
+    /// <summary>A payment (<c>pi_…</c>) or a dispute (<c>du_…</c>) in Stripe's dashboard, test or live from the key.</summary>
+    public string? DashboardUrl(string stripeId)
+    {
+        var page = stripeId switch
+        {
+            _ when stripeId.StartsWith("pi_", StringComparison.Ordinal) => "payments",
+            _ when stripeId.StartsWith("du_", StringComparison.Ordinal) => "disputes",
+            _ => null,
+        };
+        return page is null ? null : $"https://dashboard.stripe.com/{(_settings.IsTestMode ? "test/" : "")}{page}/{stripeId}";
+    }
 
     /// <summary>What a PaymentIntent's status means for the order.</summary>
     public static ChargeResult FromIntent(PaymentIntent intent) => intent.Status switch

@@ -69,13 +69,16 @@ public record OrderSummaryDto(string Number, OrderStatus Status, DateTime Placed
 // ---------------- admin ----------------
 
 /// <summary>One row of the admin order list: like the customer's, plus whose order it is.</summary>
-public record AdminOrderSummaryDto(string Number, OrderStatus Status, DateTime PlacedAt, string CustomerEmail, int ItemCount, decimal Total, string Currency);
+/// <summary>DisputeStatus is Stripe's word (needs_response, won…); DisputeOpen says whether the goods must be held.</summary>
+public record AdminOrderSummaryDto(string Number, OrderStatus Status, DateTime PlacedAt, string CustomerEmail, int ItemCount, decimal Total, string Currency,
+    string? DisputeStatus, bool DisputeOpen);
 
 /// <summary>
 /// The customer's view of the order, wrapped with what only the store sees. Composition instead of copying
 /// OrderDto's twenty fields: the web app reuses its order components on `order`.
 /// </summary>
-public record AdminOrderDto(OrderDto Order, string CustomerEmail, string Warehouse, string? PaymentId, string? PaymentUrl, string? RefundId, bool CanShip);
+public record AdminOrderDto(OrderDto Order, string CustomerEmail, string Warehouse, string? PaymentId, string? PaymentUrl, string? RefundId, bool CanShip,
+    string? DisputeId, string? DisputeStatus, bool DisputeOpen, string? DisputeUrl, string? RefundFailure);
 
 /// <summary>Both optional: a blank value is stored as no value.</summary>
 public record ShipOrderRequest(

@@ -17,6 +17,8 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public const string AdminEmail = "admin@storefront.test";
     public const string AdminPassword = "admin-password-for-tests";
     public const int ReuseGraceSeconds = 2;
+    /// <summary>Signs the webhook events in StripeWebhookTests, as Stripe's endpoint secret would.</summary>
+    public const string WebhookSecret = "whsec_test_secret_for_storefront_tests";
 
     private readonly MsSqlContainer _sql = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest").Build();
 
@@ -38,6 +40,7 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Jwt:RefreshReuseGraceSeconds", ReuseGraceSeconds.ToString());
         builder.UseSetting("Admin:Email", AdminEmail);
         builder.UseSetting("Admin:Password", AdminPassword);
+        builder.UseSetting("Payments:Stripe:WebhookSecret", WebhookSecret);
     }
 
     /// <summary>A client over https (so Secure cookies are kept) that doesn't store cookies: tests send them by hand.</summary>
